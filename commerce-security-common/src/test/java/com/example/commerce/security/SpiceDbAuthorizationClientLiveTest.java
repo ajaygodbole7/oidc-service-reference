@@ -29,11 +29,12 @@ class SpiceDbAuthorizationClientLiveTest {
   private static final String PRESHARED_KEY = System.getenv().getOrDefault(
       "SPICEDB_PRESHARED_KEY",
       "LOCAL_DEV_SPICEDB_PRESHARED_KEY__CHANGE_BEFORE_DEPLOY");
-  private static final CommercePrincipal ALICE =
-      new CommercePrincipal("alice", Set.of("cart:read", "cart:write"), "fingerprint");
-  private static final ResourceRef ALICE_CART = new ResourceRef("cart", "alice-cart");
-  private static final ResourceRef BOB_CART = new ResourceRef("cart", "bob-cart");
-  private static final Permission READ = new Permission("read");
+  private static final CommercePrincipal MERCHANT =
+      new CommercePrincipal("merchant", Set.of("catalog:write"), "fingerprint");
+  private static final ResourceRef MAIN_STORE = new ResourceRef("store", "main");
+  // A different store id nobody manages, used to prove a missing relationship denies.
+  private static final ResourceRef OTHER_STORE = new ResourceRef("store", "other");
+  private static final Permission MANAGE = new Permission("manage");
 
   @Test
   void real_spicedb_matches_fake_for_seeded_relationships() throws Exception {
@@ -42,17 +43,17 @@ class SpiceDbAuthorizationClientLiveTest {
 
     seedSpiceDb();
 
+    // SpiceDB governs only store management: the merchant manages store:main, nobody manages
+    // store:other. Cart/order ownership is intrinsic and deliberately not modeled here.
     InMemoryAuthorizationClient fake = new InMemoryAuthorizationClient()
-        .grant(new Relationship(ALICE_CART, "read", SubjectRef.user("alice")))
-        .grant(new Relationship(ALICE_CART, "write", SubjectRef.user("alice")))
-        .grant(new Relationship(BOB_CART, "read", SubjectRef.user("bob")));
+        .grant(new Relationship(MAIN_STORE, "manage", SubjectRef.user("merchant")));
 
     try (SpiceDbAuthorizationClient real =
         new SpiceDbAuthorizationClient(TARGET, PRESHARED_KEY, true, 2_000)) {
-      assertThat(real.check(SubjectRef.user("alice"), ALICE_CART, READ).allowed())
-          .isEqualTo(fake.check(SubjectRef.user("alice"), ALICE_CART, READ).allowed());
-      assertThat(real.check(SubjectRef.user("alice"), BOB_CART, READ).allowed())
-          .isEqualTo(fake.check(SubjectRef.user("alice"), BOB_CART, READ).allowed());
+      assertThat(real.check(SubjectRef.user("merchant"), MAIN_STORE, MANAGE).allowed())
+          .isEqualTo(fake.check(SubjectRef.user("merchant"), MAIN_STORE, MANAGE).allowed());
+      assertThat(real.check(SubjectRef.user("merchant"), OTHER_STORE, MANAGE).allowed())
+          .isEqualTo(fake.check(SubjectRef.user("merchant"), OTHER_STORE, MANAGE).allowed());
     }
   }
 
@@ -62,7 +63,7 @@ class SpiceDbAuthorizationClientLiveTest {
         new SpiceDbAuthorizationClient("127.0.0.1:59999", PRESHARED_KEY, true, 200)) {
       ResourceAuthorizer authorizer = new ResourceAuthorizer(unavailable);
 
-      assertThatThrownBy(() -> authorizer.requireAllowed(ALICE, ALICE_CART, READ))
+      assertThatThrownBy(() -> authorizer.requireAllowed(MERCHANT, MAIN_STORE, MANAGE))
           .isInstanceOf(AuthorizationDeniedException.class)
           .hasMessageContaining("unavailable");
     }
@@ -74,24 +75,25 @@ class SpiceDbAuthorizationClientLiveTest {
         "set SPICEDB_LIVE_TEST=true to run against local SpiceDB");
 
     seedSpiceDb();
-    ResourceRef dynamicCart = new ResourceRef("cart", "dynamic-contract-cart");
-    Relationship dynamicOwner = new Relationship(dynamicCart, "owner", SubjectRef.user("alice"));
+    ResourceRef dynamicStore = new ResourceRef("store", "dynamic-contract-store");
+    Relationship dynamicManager =
+        new Relationship(dynamicStore, "manager", SubjectRef.user("merchant"));
 
     try (SpiceDbAuthorizationClient real =
         new SpiceDbAuthorizationClient(TARGET, PRESHARED_KEY, true, 2_000)) {
-      assertThat(real.check(SubjectRef.user("alice"), ALICE_CART, READ).allowed()).isTrue();
+      assertThat(real.check(SubjectRef.user("merchant"), MAIN_STORE, MANAGE).allowed()).isTrue();
 
-      real.deleteRelationship(new Relationship(ALICE_CART, "owner", SubjectRef.user("alice")));
-      assertThat(real.check(SubjectRef.user("alice"), ALICE_CART, READ).allowed()).isFalse();
+      real.deleteRelationship(new Relationship(MAIN_STORE, "manager", SubjectRef.user("merchant")));
+      assertThat(real.check(SubjectRef.user("merchant"), MAIN_STORE, MANAGE).allowed()).isFalse();
 
-      real.writeRelationship(new Relationship(ALICE_CART, "owner", SubjectRef.user("alice")));
-      assertThat(real.check(SubjectRef.user("alice"), ALICE_CART, READ).allowed()).isTrue();
+      real.writeRelationship(new Relationship(MAIN_STORE, "manager", SubjectRef.user("merchant")));
+      assertThat(real.check(SubjectRef.user("merchant"), MAIN_STORE, MANAGE).allowed()).isTrue();
 
-      assertThat(real.check(SubjectRef.user("alice"), dynamicCart, READ).allowed()).isFalse();
-      real.writeRelationship(dynamicOwner);
-      assertThat(real.check(SubjectRef.user("alice"), dynamicCart, READ).allowed()).isTrue();
-      real.deleteRelationship(dynamicOwner);
-      assertThat(real.check(SubjectRef.user("alice"), dynamicCart, READ).allowed()).isFalse();
+      assertThat(real.check(SubjectRef.user("merchant"), dynamicStore, MANAGE).allowed()).isFalse();
+      real.writeRelationship(dynamicManager);
+      assertThat(real.check(SubjectRef.user("merchant"), dynamicStore, MANAGE).allowed()).isTrue();
+      real.deleteRelationship(dynamicManager);
+      assertThat(real.check(SubjectRef.user("merchant"), dynamicStore, MANAGE).allowed()).isFalse();
     }
   }
 
@@ -126,12 +128,11 @@ class SpiceDbAuthorizationClientLiveTest {
   }
 
   private static List<RelationshipUpdate> seedRelationships() {
-    // Orders are not modeled in SpiceDB (ownership is intrinsic, checked as data), so no order
-    // relationships are seeded. SpiceDB governs cart ownership and store management here.
+    // SpiceDB governs only store management. Cart and order ownership is intrinsic (server-set
+    // owner_sub, checked as data in the application services), so no cart/order relationships are
+    // seeded here — the single seed relationship is store:main#manager@user:merchant.
     return List.of(
-        touch(new ResourceRef("store", "main"), "manager", SubjectRef.user("merchant")),
-        touch(ALICE_CART, "owner", SubjectRef.user("alice")),
-        touch(BOB_CART, "owner", SubjectRef.user("bob")));
+        touch(MAIN_STORE, "manager", SubjectRef.user("merchant")));
   }
 
   private static RelationshipUpdate touch(

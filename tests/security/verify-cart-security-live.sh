@@ -15,13 +15,11 @@ warn_low_disk 3
 # first, and cart's restore_default_auth (EXIT trap) leaves auth-service configured with these
 # scopes, which the catalog and order live gates then rely on. Keep catalog:write + orders:* here.
 DEFAULT_SCOPES="openid,profile,email,roles,api.audience,api.read,cart:read,cart:write,catalog:write,orders:read,orders:write"
-MISSING_CART_SCOPE_SCOPES="openid,profile,email,roles,api.audience,api.read"
 NON_COMMERCE_AUD_SCOPES="openid,profile,email,roles,api.read,cart:read,cart:write"
 
 requested="${*:-all}"
 stack_ready=0
 default_auth_ready=0
-spicedb_stopped=0
 
 pass() { printf 'PASS %s - %s\n' "$1" "$2"; }
 fail_check() { printf 'FAIL %s - %s\n' "$1" "$2" >&2; exit 1; }
@@ -35,19 +33,19 @@ should_run() {
   esac
 }
 
+# Cart no longer uses SpiceDB: ownership is intrinsic (server-set owner_sub) and a non-owner is
+# reported as 404. The old relationship/SpiceDB cases (SEC-SCOPE-WITHOUT-RELATIONSHIP,
+# SEC-RELATIONSHIP-WITHOUT-SCOPE, SEC-RELATIONSHIP-REMOVAL-IMMEDIATE,
+# SEC-OWNERSHIP-PROVISIONED-FOR-CALLER, SEC-PROVISIONING-FAILS-CLOSED, SEC-SPICEDB-UNAVAILABLE,
+# and the cart four-gate SEC-SECURITY-TRACE-EVIDENCE) moved to the catalog battery or no longer
+# apply. What remains here is intrinsic-ownership isolation plus the gateway/token-boundary cases.
 known_case() {
   case "$1" in
-    SEC-SCOPE-WITHOUT-RELATIONSHIP|\
+    SEC-CART-OWNER-ISOLATION|\
     SEC-SPOOFED-IDENTITY-HEADERS|\
     SEC-BROWSER-AUTHORIZATION-OVERWRITTEN|\
-    SEC-RELATIONSHIP-REMOVAL-IMMEDIATE|\
-    SEC-RELATIONSHIP-WITHOUT-SCOPE|\
-    SEC-OWNERSHIP-PROVISIONED-FOR-CALLER|\
     SEC-NO-RESOURCE-HIJACK|\
-    SEC-PROVISIONING-FAILS-CLOSED|\
-    SEC-NON-COMMERCE-AUD|\
-    SEC-SECURITY-TRACE-EVIDENCE|\
-    SEC-SPICEDB-UNAVAILABLE)
+    SEC-NON-COMMERCE-AUD)
       return 0
       ;;
     *)
@@ -79,16 +77,6 @@ wait_service_healthy() {
   done
 }
 
-restart_spicedb() {
-  if [ "$spicedb_stopped" = "1" ]; then
-    info "restarting SpiceDB and restoring local schema/seed relationships"
-    docker compose up -d --no-build spicedb >/dev/null
-    wait_service_healthy spicedb
-    sh scripts/verify-cart-spicedb-live.sh >/dev/null
-    spicedb_stopped=0
-  fi
-}
-
 restore_default_auth() {
   if [ "$stack_ready" = "1" ] && [ "$default_auth_ready" = "0" ]; then
     info "restoring default local auth-service cart scopes"
@@ -100,30 +88,19 @@ restore_default_auth() {
   fi
 }
 
-enable_cart_fixtures() {
-  info "ensuring cart-service local test-fixture profile is active"
-  CART_SERVICE_SPRING_PROFILES_ACTIVE=test-fixture \
-    docker compose up -d --no-build --force-recreate cart-service apisix >/dev/null
-  wait_service_healthy cart-service
-  docker compose restart apisix >/dev/null
-  wait_responding "APISIX" "http://127.0.0.1:9080/auth/me" 120
-}
-
 reset_cart_service_for_dynamic_ownership() {
-  info "clearing dynamically-provisioned carts so the dynamic-ownership case starts without an admin cart"
-  # Postgres persists carts across runs (unlike the old in-memory repo), so recreating the
-  # container is not enough — remove any cart that is not a seeded fixture (alice/bob).
+  info "clearing dynamically-provisioned carts so the server-generated-id case starts without an admin cart"
+  # Postgres persists carts across runs, so recreating the container is not enough — remove any
+  # cart that is not a seeded fixture (alice/bob) so the first add mints a fresh server-side id.
   docker compose exec -T postgres psql -U "${POSTGRES_USER:-commerce}" -d cart_db \
     -c "DELETE FROM carts WHERE owner_sub NOT IN ('alice', 'bob')" >/dev/null 2>&1 || true
-  CART_SERVICE_SPRING_PROFILES_ACTIVE=test-fixture \
-    docker compose up -d --no-build --force-recreate cart-service apisix >/dev/null
+  docker compose up -d --no-build --force-recreate cart-service apisix >/dev/null
   wait_service_healthy cart-service
   docker compose restart apisix >/dev/null
   wait_responding "APISIX" "http://127.0.0.1:9080/auth/me" 120
 }
 
 cleanup() {
-  restart_spicedb
   restore_default_auth
 }
 trap cleanup EXIT INT TERM
@@ -139,12 +116,11 @@ prepare_stack() {
   if [ "${CART_SECURITY_SKIP_UP:-0}" = "1" ]; then
     info "using already-running stack (CART_SECURITY_SKIP_UP=1)"
   else
-    CART_SERVICE_SPRING_PROFILES_ACTIVE=test-fixture sh scripts/up.sh
+    sh scripts/up.sh
   fi
 
   wait_service_healthy cart-service
   wait_service_healthy auth-service
-  sh scripts/verify-cart-spicedb-live.sh
   stack_ready=1
   default_auth_ready=1
 }
@@ -165,88 +141,42 @@ set_auth_scopes() {
 
 run_case() {
   id="$1"
-  fixtures="${2:-0}"
-  scenario="${3:-}"
+  scenario="${2:-}"
   (
     cd "$root/frontend"
     export E2E_FULL_STACK=1
-    export CART_SECURITY_FIXTURES="$fixtures"
     export CART_SECURITY_SCENARIO="$scenario"
     run_pnpm exec playwright test tests/e2e/cart-live.spec.ts --grep "$id"
   )
   pass "$id" "live local verifier passed"
 }
 
-run_service_contract_case() {
-  id="$1"
-  sh scripts/verify-cart-service.sh >/dev/null
-  pass "$id" "service contract verifier passed"
-}
-
 prepare_stack
 
-if should_run SEC-SCOPE-WITHOUT-RELATIONSHIP; then
+if should_run SEC-CART-OWNER-ISOLATION; then
   restore_default_auth
-  run_case SEC-SCOPE-WITHOUT-RELATIONSHIP
+  run_case SEC-CART-OWNER-ISOLATION
 fi
 
 if should_run SEC-SPOOFED-IDENTITY-HEADERS; then
   restore_default_auth
-  enable_cart_fixtures
-  run_case SEC-SPOOFED-IDENTITY-HEADERS 1
+  run_case SEC-SPOOFED-IDENTITY-HEADERS
 fi
 
 if should_run SEC-BROWSER-AUTHORIZATION-OVERWRITTEN; then
   restore_default_auth
-  enable_cart_fixtures
-  run_case SEC-BROWSER-AUTHORIZATION-OVERWRITTEN 1
-fi
-
-if should_run SEC-SECURITY-TRACE-EVIDENCE; then
-  restore_default_auth
-  enable_cart_fixtures
-  run_case SEC-SECURITY-TRACE-EVIDENCE 1
-fi
-
-if should_run SEC-RELATIONSHIP-REMOVAL-IMMEDIATE; then
-  restore_default_auth
-  enable_cart_fixtures
-  run_case SEC-RELATIONSHIP-REMOVAL-IMMEDIATE 1
-fi
-
-if should_run SEC-RELATIONSHIP-WITHOUT-SCOPE; then
-  set_auth_scopes "$MISSING_CART_SCOPE_SCOPES"
-  run_case SEC-RELATIONSHIP-WITHOUT-SCOPE 0 missing-scope
-fi
-
-if should_run SEC-OWNERSHIP-PROVISIONED-FOR-CALLER; then
-  restore_default_auth
-  reset_cart_service_for_dynamic_ownership
-  run_case SEC-OWNERSHIP-PROVISIONED-FOR-CALLER 0 dynamic-ownership
+  run_case SEC-BROWSER-AUTHORIZATION-OVERWRITTEN
 fi
 
 if should_run SEC-NO-RESOURCE-HIJACK; then
   restore_default_auth
   reset_cart_service_for_dynamic_ownership
-  run_case SEC-NO-RESOURCE-HIJACK 0 dynamic-ownership
-fi
-
-if should_run SEC-PROVISIONING-FAILS-CLOSED; then
-  run_service_contract_case SEC-PROVISIONING-FAILS-CLOSED
+  run_case SEC-NO-RESOURCE-HIJACK dynamic-ownership
 fi
 
 if should_run SEC-NON-COMMERCE-AUD; then
   set_auth_scopes "$NON_COMMERCE_AUD_SCOPES"
-  run_case SEC-NON-COMMERCE-AUD 0 non-commerce-aud
-fi
-
-if should_run SEC-SPICEDB-UNAVAILABLE; then
-  restore_default_auth
-  info "stopping SpiceDB to prove cart reads and writes fail closed"
-  docker compose stop spicedb >/dev/null
-  spicedb_stopped=1
-  run_case SEC-SPICEDB-UNAVAILABLE 0 spicedb-unavailable
-  restart_spicedb
+  run_case SEC-NON-COMMERCE-AUD non-commerce-aud
 fi
 
 restore_default_auth
