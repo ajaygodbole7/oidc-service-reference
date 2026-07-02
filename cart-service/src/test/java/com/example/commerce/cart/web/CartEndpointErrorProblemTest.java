@@ -15,11 +15,7 @@ import com.example.commerce.cart.domain.Money;
 import com.example.commerce.cart.domain.ProductId;
 import com.example.commerce.cart.domain.Quantity;
 import com.example.commerce.cart.service.CartApplicationService;
-import com.example.commerce.security.AuthorizationDecision;
-import com.example.commerce.security.AuthorizationClient;
 import com.example.commerce.security.CommercePrincipal;
-import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.ResourceAuthorizer;
 import com.example.commerce.security.ScopeAuthorizer;
 import com.example.commerce.web.error.CommerceErrorProperties;
 import com.example.commerce.web.error.GlobalExceptionHandler;
@@ -37,44 +33,37 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 /**
  * RFC 9457 ProblemDetail web tests for the remaining {@link CartController} endpoint error cases,
- * routed through the starter's auto-configured {@link GlobalExceptionHandler}: a denied resource
- * check on {@code GET /api/carts/{cartId}}, a remove of a product not in the cart on
- * {@code DELETE /api/cart/items/{productId}}, and bean-validation failures on
- * {@code POST /api/cart/items}. Each asserts the full problem shape (status, content-type, type,
- * title, detail, errorCode) and that no SpiceDB trace / exception internals leak into the body.
+ * routed through the starter's auto-configured {@link GlobalExceptionHandler}: a non-owner read of
+ * {@code GET /api/carts/{cartId}} (reported as 404 so ids cannot be enumerated), a remove of a
+ * product not in the cart on {@code DELETE /api/cart/items/{productId}}, and bean-validation
+ * failures on {@code POST /api/cart/items}. Cart ownership is intrinsic (owner-identity on
+ * {@code owner_sub}); there is no SpiceDB resource check. Each asserts the full problem shape
+ * (status, content-type, type, title, detail, errorCode) and that no owner/exception internals
+ * leak into the body.
  */
 class CartEndpointErrorProblemTest {
 
-  /** A SpiceDB-style decision trace string that must never reach the response body. */
-  private static final String SPICEDB_TRACE_SENTINEL = "spicedb-trace:cart#read@user:mallory-DENIED";
-
-  // ---- GET /api/carts/{cartId} : resource authorizer DENIES -> 403 scrubbed
+  // ---- GET /api/carts/{cartId} : non-owner -> 404 (owner-identity, not a SpiceDB deny)
 
   @Test
-  void get_other_users_cart_when_resource_check_denies_returns_rfc9457_403_without_trace_leak()
-      throws Exception {
-    AuthorizationClient denying = (subject, resource, permission) -> AuthorizationDecision.deny(
-        DecisionTrace.resource(false, subject, resource, permission, SPICEDB_TRACE_SENTINEL));
-    MockMvc mockMvc = mockMvc(new EmptyCartRepository(), new ResourceAuthorizer(denying));
+  void get_other_users_cart_when_not_owner_returns_rfc9457_404_without_owner_leak() throws Exception {
+    // The stored cart belongs to bob; alice (the caller) is not the owner, so it is reported as 404.
+    Cart bobsCart = new Cart(new CartId("someone-elses-cart"), "bob", List.of());
+    MockMvc mockMvc = mockMvc(new FixedByIdCartRepository(bobsCart));
 
     MvcResult result = mockMvc.perform(
             get("/api/carts/{cartId}", "someone-elses-cart").requestAttr("commercePrincipal", principal()))
-        .andExpect(status().isForbidden())
+        .andExpect(status().isNotFound())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(jsonPath("$.status").value(403))
-        .andExpect(jsonPath("$.type").value("https://errors.example.com/cart/authorization-denied"))
-        .andExpect(jsonPath("$.title").value("Forbidden"))
-        .andExpect(jsonPath("$.detail").value("resource authorization denied"))
-        .andExpect(jsonPath("$.errorCode").value("AUTHORIZATION_DENIED"))
+        .andExpect(jsonPath("$.status").value(404))
+        .andExpect(jsonPath("$.type").value("https://errors.example.com/cart/cart-not-found"))
+        .andExpect(jsonPath("$.title").value("Resource not found"))
+        .andExpect(jsonPath("$.errorCode").value("CART_NOT_FOUND"))
         .andReturn();
 
-    // The SpiceDB decision trace and the denied subject must never reach the body. The RFC 9457
-    // "instance" field legitimately echoes the caller's own request path, so the cart id is not
-    // asserted absent here.
+    // The owner subject must never reach the body (no enumeration signal for a non-owner).
     String body = result.getResponse().getContentAsString();
-    Assertions.assertThat(body)
-        .doesNotContain(SPICEDB_TRACE_SENTINEL)
-        .doesNotContain("mallory");
+    Assertions.assertThat(body).doesNotContain("bob");
   }
 
   // ---- DELETE /api/cart/items/{productId} : product not in cart -> domain IAE -> 400 scrubbed
@@ -85,7 +74,7 @@ class CartEndpointErrorProblemTest {
         new CartId("alice-cart"),
         "alice",
         List.of(new CartItem(new ProductId("sku-present"), new Quantity(1), new Money(new BigDecimal("10.00"), "USD"))));
-    MockMvc mockMvc = mockMvc(new FixedOwnerCartRepository(cartWithoutProduct), allowingAuthorizer());
+    MockMvc mockMvc = mockMvc(new FixedOwnerCartRepository(cartWithoutProduct));
 
     mockMvc.perform(
             delete("/api/cart/items/{productId}", "sku-absent").requestAttr("commercePrincipal", principal()))
@@ -102,7 +91,7 @@ class CartEndpointErrorProblemTest {
 
   @Test
   void add_item_with_blank_product_id_returns_rfc9457_400_validation_problem() throws Exception {
-    MockMvc mockMvc = mockMvc(new EmptyCartRepository(), allowingAuthorizer());
+    MockMvc mockMvc = mockMvc(new EmptyCartRepository());
 
     mockMvc.perform(post("/api/cart/items")
             .requestAttr("commercePrincipal", principal())
@@ -125,7 +114,7 @@ class CartEndpointErrorProblemTest {
 
   @Test
   void add_item_with_missing_unit_price_returns_rfc9457_400_validation_problem() throws Exception {
-    MockMvc mockMvc = mockMvc(new EmptyCartRepository(), allowingAuthorizer());
+    MockMvc mockMvc = mockMvc(new EmptyCartRepository());
 
     mockMvc.perform(post("/api/cart/items")
             .requestAttr("commercePrincipal", principal())
@@ -147,20 +136,13 @@ class CartEndpointErrorProblemTest {
 
   // ---- helpers
 
-  private static MockMvc mockMvc(CartRepository repository, ResourceAuthorizer resourceAuthorizer) {
-    CartApplicationService service =
-        new CartApplicationService(repository, new ScopeAuthorizer(), resourceAuthorizer);
+  private static MockMvc mockMvc(CartRepository repository) {
+    CartApplicationService service = new CartApplicationService(repository, new ScopeAuthorizer());
     return MockMvcBuilders
         .standaloneSetup(new CartController(service))
         .setControllerAdvice(new GlobalExceptionHandler(errorProperties()))
         .setValidator(validator())
         .build();
-  }
-
-  private static ResourceAuthorizer allowingAuthorizer() {
-    AuthorizationClient allowing = (subject, resource, permission) -> AuthorizationDecision.allow(
-        DecisionTrace.resource(true, subject, resource, permission, "relationship_found"));
-    return new ResourceAuthorizer(allowing);
   }
 
   private static CommercePrincipal principal() {
@@ -179,7 +161,7 @@ class CartEndpointErrorProblemTest {
     return properties;
   }
 
-  /** Repository whose {@code findById} returns nothing; the deny fires before the lookup matters. */
+  /** Repository whose {@code findById} returns nothing; used by the validation cases. */
   private static final class EmptyCartRepository implements CartRepository {
 
     @Override
@@ -195,6 +177,31 @@ class CartEndpointErrorProblemTest {
     @Override
     public Cart save(Cart cart) {
       return cart;
+    }
+  }
+
+  /** Returns a fixed cart by id (regardless of owner) so the owner-identity check can reject it. */
+  private static final class FixedByIdCartRepository implements CartRepository {
+
+    private final Cart cart;
+
+    FixedByIdCartRepository(Cart cart) {
+      this.cart = cart;
+    }
+
+    @Override
+    public Optional<Cart> findById(CartId cartId) {
+      return cart.id().equals(cartId) ? Optional.of(cart) : Optional.empty();
+    }
+
+    @Override
+    public Optional<Cart> findByOwnerSub(String ownerSub) {
+      return cart.ownerSub().equals(ownerSub) ? Optional.of(cart) : Optional.empty();
+    }
+
+    @Override
+    public Cart save(Cart savedCart) {
+      return savedCart;
     }
   }
 

@@ -14,11 +14,9 @@ import org.springframework.validation.annotation.Validated;
  * {@link OrderConfig}. Validation fails the context at boot if a required value is missing, so a
  * misconfigured deploy never starts serving instead of failing the first request.
  *
- * <p>Note: {@code spicedb.preshared-key} has no shippable default. The field defaults to "" and
- * {@code application.yml} binds it via {@code ${SPICEDB_PRESHARED_KEY:}} (empty default), so an unset
- * key resolves to "" and fails {@link NotBlank} at boot rather than authorizing against SpiceDB with
- * a known key. The empty {@code :} default is required: {@code @ConfigurationProperties} leaves an
- * unresolved {@code ${...}} as a non-blank literal that would pass {@link NotBlank} (fail-open).
+ * <p>Order-service has no SpiceDB configuration: order ownership is intrinsic (owner-identity check)
+ * and checkout resolves the caller's own cart by subject, so there is no resource-authorization
+ * client to point at SpiceDB. The preshared-key fail-closed teaching lives in catalog-service.
  */
 @ConfigurationProperties("order")
 @Validated
@@ -28,17 +26,10 @@ public class OrderProperties {
   private final Oidc oidc = new Oidc();
 
   @Valid
-  private final SpiceDb spicedb = new SpiceDb();
-
-  @Valid
   private final Payment payment = new Payment();
 
   public Oidc getOidc() {
     return oidc;
-  }
-
-  public SpiceDb getSpicedb() {
-    return spicedb;
   }
 
   public Payment getPayment() {
@@ -79,47 +70,6 @@ public class OrderProperties {
 
     public void setJwksUri(URI jwksUri) {
       this.jwksUri = jwksUri;
-    }
-  }
-
-  /** Authorization (SpiceDB) gRPC connection settings. */
-  public static class SpiceDb {
-
-    @NotBlank
-    private String target = "spicedb:50051";
-
-    /**
-     * Defaults to "" (blank), which fails {@link NotBlank}. With application.yml binding
-     * {@code ${SPICEDB_PRESHARED_KEY:}} (empty default), an unset key stays "" and fails the context
-     * at boot (fail-closed) instead of shipping a placeholder.
-     */
-    @NotBlank
-    private String presharedKey = "";
-
-    private boolean plaintext = true;
-
-    public String getTarget() {
-      return target;
-    }
-
-    public void setTarget(String target) {
-      this.target = target;
-    }
-
-    public String getPresharedKey() {
-      return presharedKey;
-    }
-
-    public void setPresharedKey(String presharedKey) {
-      this.presharedKey = presharedKey;
-    }
-
-    public boolean isPlaintext() {
-      return plaintext;
-    }
-
-    public void setPlaintext(boolean plaintext) {
-      this.plaintext = plaintext;
     }
   }
 

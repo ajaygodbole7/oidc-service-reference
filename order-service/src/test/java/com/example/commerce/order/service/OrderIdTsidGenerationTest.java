@@ -10,16 +10,8 @@ import com.example.commerce.order.domain.OrderId;
 import com.example.commerce.order.domain.OrderLine;
 import com.example.commerce.order.domain.OrderRepository;
 import com.example.commerce.order.domain.ProductId;
-import com.example.commerce.security.AuthorizationClient;
-import com.example.commerce.security.AuthorizationDecision;
 import com.example.commerce.security.CommercePrincipal;
-import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.Permission;
-import com.example.commerce.security.Relationship;
-import com.example.commerce.security.ResourceAuthorizer;
-import com.example.commerce.security.ResourceRef;
 import com.example.commerce.security.ScopeAuthorizer;
-import com.example.commerce.security.SubjectRef;
 import com.example.commerce.web.pagination.CursorPaginator;
 import com.example.commerce.web.tsid.TsidGenerator;
 import java.util.LinkedHashMap;
@@ -50,7 +42,6 @@ class OrderIdTsidGenerationTest {
         new OrderCheckoutPersistence(orderRepository, idempotencyRepository),
         paymentClient,
         new ScopeAuthorizer(),
-        new ResourceAuthorizer(new AllowingAuthorizationClient()),
         new CursorPaginator(20, 100),
         tsid);
 
@@ -78,7 +69,6 @@ class OrderIdTsidGenerationTest {
         new OrderCheckoutPersistence(orderRepository, idempotencyRepository),
         new RecordingPaymentClient(),
         new ScopeAuthorizer(),
-        new ResourceAuthorizer(new AllowingAuthorizationClient()),
         new CursorPaginator(20, 100),
         tsid);
 
@@ -165,20 +155,6 @@ class OrderIdTsidGenerationTest {
         throw new IllegalStateException("idempotency record not claimed");
       }
       records.put(mapKey, new IdempotencyRecord(subject, key, existing.requestFingerprint(), orderId));
-    }
-  }
-
-  private static final class AllowingAuthorizationClient implements AuthorizationClient {
-
-    @Override
-    public AuthorizationDecision check(SubjectRef subject, ResourceRef resource, Permission permission) {
-      return AuthorizationDecision.allow(
-          DecisionTrace.resource(true, subject, resource, permission, "relationship_found"));
-    }
-
-    @Override
-    public void writeRelationship(Relationship relationship) {
-      // Test fake: order ownership provisioning is allowed.
     }
   }
 }

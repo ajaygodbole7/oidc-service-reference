@@ -31,10 +31,11 @@ grep -q 'definition user' authorization-service/schema.zed \
   || fail_check HARNESS-SPICEDB-SCHEMA "schema must define user"
 grep -q 'definition store' authorization-service/schema.zed \
   || fail_check HARNESS-SPICEDB-SCHEMA "schema must define store"
-grep -q 'definition cart' authorization-service/schema.zed \
-  || fail_check HARNESS-SPICEDB-SCHEMA "schema must define cart"
-# Orders are intentionally NOT in the SpiceDB schema: order ownership is intrinsic (checked as
-# data in OrderApplicationService), so there is no `definition order`.
+# ReBAC is used ONLY for store management. Cart and order ownership is intrinsic (checked as data
+# in the application services), so neither is modeled in SpiceDB.
+if grep -q 'definition cart' authorization-service/schema.zed; then
+  fail_check HARNESS-SPICEDB-SCHEMA "schema must NOT define cart (cart ownership is intrinsic, not ReBAC)"
+fi
 if grep -q 'definition order' authorization-service/schema.zed; then
   fail_check HARNESS-SPICEDB-SCHEMA "schema must NOT define order (order ownership is intrinsic, not ReBAC)"
 fi
@@ -42,9 +43,8 @@ grep -q 'permission manage = manager' authorization-service/schema.zed \
   || fail_check HARNESS-SPICEDB-MANAGE-PERMISSION "store#manage must derive from store#manager"
 grep -q '^store:main#manager@user:merchant$' authorization-service/seed.relationships \
   || fail_check HARNESS-SPICEDB-SEED "merchant manager relationship missing"
-grep -q '^cart:alice-cart#owner@user:alice$' authorization-service/seed.relationships \
-  || fail_check HARNESS-SPICEDB-SEED "Alice cart owner relationship missing"
-grep -q '^cart:bob-cart#owner@user:bob$' authorization-service/seed.relationships \
-  || fail_check HARNESS-SPICEDB-SEED "Bob cart owner relationship missing"
+if grep -Eq '^(cart|order):' authorization-service/seed.relationships; then
+  fail_check HARNESS-SPICEDB-SEED "no cart/order relationships may be seeded (ownership is intrinsic)"
+fi
 
 pass HARNESS-SPICEDB-STATIC "SpiceDB image pin, schema, seed, and module agent files are present"

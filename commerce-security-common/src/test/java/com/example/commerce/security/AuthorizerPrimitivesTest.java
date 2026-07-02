@@ -12,6 +12,7 @@ class AuthorizerPrimitivesTest {
   private static final CommercePrincipal ALICE =
       new CommercePrincipal("alice", Set.of("cart:read", "cart:write"), "abc123def4567890");
   private static final ResourceRef CART = new ResourceRef("cart", "alice-cart");
+  private static final ResourceRef STORE = new ResourceRef("store", "main");
 
   @Test
   void scope_authorizer_allows_present_scope_and_traces_fingerprint_not_token() {
@@ -151,21 +152,22 @@ class AuthorizerPrimitivesTest {
 
   @Test
   void fake_write_relationship_uses_schema_permissions_and_delete_revokes_them() {
+    // SpiceDB models only store management here, so the fake derives view+manage from store#manager.
     InMemoryAuthorizationClient client = new InMemoryAuthorizationClient();
-    Relationship owner = new Relationship(CART, "owner", SubjectRef.user("alice"));
+    Relationship manager = new Relationship(STORE, "manager", SubjectRef.user("merchant"));
 
-    client.writeRelationship(owner);
+    client.writeRelationship(manager);
 
-    assertThat(client.check(SubjectRef.user("alice"), CART, new Permission("read")).allowed())
+    assertThat(client.check(SubjectRef.user("merchant"), STORE, new Permission("view")).allowed())
         .isTrue();
-    assertThat(client.check(SubjectRef.user("alice"), CART, new Permission("write")).allowed())
+    assertThat(client.check(SubjectRef.user("merchant"), STORE, new Permission("manage")).allowed())
         .isTrue();
 
-    client.deleteRelationship(owner);
+    client.deleteRelationship(manager);
 
-    assertThat(client.check(SubjectRef.user("alice"), CART, new Permission("read")).allowed())
+    assertThat(client.check(SubjectRef.user("merchant"), STORE, new Permission("view")).allowed())
         .isFalse();
-    assertThat(client.check(SubjectRef.user("alice"), CART, new Permission("write")).allowed())
+    assertThat(client.check(SubjectRef.user("merchant"), STORE, new Permission("manage")).allowed())
         .isFalse();
   }
 
@@ -175,16 +177,16 @@ class AuthorizerPrimitivesTest {
     ResourceAuthorizer authorizer = new ResourceAuthorizer(client);
 
     DecisionTrace trace = authorizer.writeRelationship(
-        new Relationship(CART, "owner", SubjectRef.user("alice")));
+        new Relationship(STORE, "manager", SubjectRef.user("merchant")));
 
     assertThat(trace.gate()).isEqualTo("resource_provisioning");
     assertThat(trace.allowed()).isTrue();
     assertThat(trace.reason()).isEqualTo("relationship_written");
     assertThat(trace.evidence())
-        .containsEntry("subject", "user:alice")
-        .containsEntry("resource", "cart:alice-cart")
-        .containsEntry("relation", "owner");
-    assertThat(client.check(SubjectRef.user("alice"), CART, new Permission("write")).allowed())
+        .containsEntry("subject", "user:merchant")
+        .containsEntry("resource", "store:main")
+        .containsEntry("relation", "manager");
+    assertThat(client.check(SubjectRef.user("merchant"), STORE, new Permission("manage")).allowed())
         .isTrue();
   }
 

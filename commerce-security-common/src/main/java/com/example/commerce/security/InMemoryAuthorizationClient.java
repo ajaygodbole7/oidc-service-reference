@@ -52,9 +52,8 @@ public final class InMemoryAuthorizationClient implements AuthorizationClient {
   private static Set<Permission> permissionsFor(Relationship relationship) {
     String resourceType = relationship.resource().type();
     String relation = relationship.relation();
-    if ("cart".equals(resourceType) && "owner".equals(relation)) {
-      return Set.of(new Permission("read"), new Permission("write"));
-    }
+    // SpiceDB models only store management here (the one genuinely relational case). Cart and order
+    // ownership is intrinsic and checked as data, not through this fake.
     if ("store".equals(resourceType) && "manager".equals(relation)) {
       return Set.of(new Permission("view"), new Permission("manage"));
     }

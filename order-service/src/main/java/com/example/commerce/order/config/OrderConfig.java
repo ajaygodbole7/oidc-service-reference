@@ -14,11 +14,8 @@ import com.example.commerce.order.service.IdempotencyRepository;
 import com.example.commerce.order.service.OrderApplicationService;
 import com.example.commerce.order.service.OrderCheckoutPersistence;
 import com.example.commerce.order.service.PaymentClient;
-import com.example.commerce.security.AuthorizationClient;
 import com.example.commerce.security.CommerceJwtValidator;
-import com.example.commerce.security.ResourceAuthorizer;
 import com.example.commerce.security.ScopeAuthorizer;
-import com.example.commerce.security.SpiceDbAuthorizationClient;
 import com.example.commerce.web.pagination.CursorPaginator;
 import com.example.commerce.web.tsid.TsidGenerator;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -59,11 +56,6 @@ class OrderConfig {
   }
 
   @Bean
-  ResourceAuthorizer resourceAuthorizer(AuthorizationClient authorizationClient) {
-    return new ResourceAuthorizer(authorizationClient);
-  }
-
-  @Bean
   PaymentClient paymentClient(OrderProperties properties) {
     OrderProperties.Payment payment = properties.getPayment();
     // Finite transport timeouts on the S2S client (a bare RestClient.create() is infinite); a
@@ -76,13 +68,6 @@ class OrderConfig {
         payment.getClientId(),
         payment.getClientSecret());
     return new RetryingPaymentClient(delegate, payment.getMaxAttempts(), payment.getRetryBackoff());
-  }
-
-  @Bean(destroyMethod = "close")
-  SpiceDbAuthorizationClient authorizationClient(OrderProperties properties) {
-    OrderProperties.SpiceDb spicedb = properties.getSpicedb();
-    return new SpiceDbAuthorizationClient(
-        spicedb.getTarget(), spicedb.getPresharedKey(), spicedb.isPlaintext());
   }
 
   @Bean
@@ -99,7 +84,6 @@ class OrderConfig {
       OrderCheckoutPersistence orderCheckoutPersistence,
       PaymentClient paymentClient,
       ScopeAuthorizer scopeAuthorizer,
-      ResourceAuthorizer resourceAuthorizer,
       CursorPaginator cursorPaginator,
       TsidGenerator tsidGenerator) {
     // Reserve-then-claim: a fresh OrderId is minted up front (TSID, sortable) and the idempotency
@@ -111,7 +95,6 @@ class OrderConfig {
         orderCheckoutPersistence,
         paymentClient,
         scopeAuthorizer,
-        resourceAuthorizer,
         cursorPaginator,
         tsidGenerator);
   }

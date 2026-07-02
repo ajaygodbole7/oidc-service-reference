@@ -12,26 +12,15 @@ import com.example.commerce.order.domain.OrderLine;
 import com.example.commerce.order.domain.OrderRepository;
 import com.example.commerce.order.domain.OrderStatus;
 import com.example.commerce.order.domain.ProductId;
-import com.example.commerce.security.AuthorizationClient;
-import com.example.commerce.security.AuthorizationDecision;
 import com.example.commerce.security.AuthorizationDeniedException;
-import com.example.commerce.security.AuthorizationUnavailableException;
 import com.example.commerce.security.CommercePrincipal;
-import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.InMemoryAuthorizationClient;
-import com.example.commerce.security.Permission;
-import com.example.commerce.security.Relationship;
-import com.example.commerce.security.ResourceAuthorizer;
-import com.example.commerce.security.ResourceRef;
 import com.example.commerce.security.ScopeAuthorizer;
-import com.example.commerce.security.SubjectRef;
 import com.example.commerce.web.pagination.CursorPaginator;
 import com.example.commerce.web.pagination.Page;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,18 +31,14 @@ import org.junit.jupiter.api.Test;
 
 class OrderApplicationServiceTest {
 
-  private static final ResourceRef ALICE_CART = new ResourceRef("cart", "alice-cart");
-  private static final ResourceRef ALICE_ORDER = new ResourceRef("order", "alice-order");
-  private static final Permission READ = new Permission("read");
   private static final Instant NOW = Instant.parse("2026-06-20T00:00:00Z");
 
   @Test
-  void checkout_without_write_scope_denies_before_cart_lookup_resource_check_or_payment() {
+  void checkout_without_write_scope_denies_before_cart_lookup_or_payment() {
     RecordingCartLookup cartLookup = cartLookup();
-    RecordingAuthorizationClient authorizationClient = authorizationClientWithAliceCartRead();
     RecordingPaymentClient paymentClient = new RecordingPaymentClient();
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of());
-    OrderApplicationService service = service(orderRepository, cartLookup, authorizationClient, paymentClient);
+    OrderApplicationService service = service(orderRepository, cartLookup, paymentClient);
 
     assertThatThrownBy(() -> service.checkout(
             principal("alice", "orders:read"),
@@ -63,19 +48,17 @@ class OrderApplicationServiceTest {
         .hasMessageContaining("missing required scope orders:write");
 
     assertThat(cartLookup.requests()).isEmpty();
-    assertThat(authorizationClient.requests()).isEmpty();
     assertThat(paymentClient.commands()).isEmpty();
     assertThat(orderRepository.saveCount()).isZero();
   }
 
   @Test
-  void checkout_resolves_current_user_cart_server_side_and_checks_cart_read_before_payment() {
-    RecordingAuthorizationClient authorizationClient = authorizationClientWithAliceCartRead();
+  void checkout_resolves_current_user_cart_server_side_before_payment() {
     RecordingIdempotencyRepository idempotencyRepository = new RecordingIdempotencyRepository();
     RecordingPaymentClient paymentClient = new RecordingPaymentClient(idempotencyRepository);
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of());
     OrderApplicationService service = service(
-        orderRepository, cartLookup(), idempotencyRepository, authorizationClient, paymentClient);
+        orderRepository, cartLookup(), idempotencyRepository, paymentClient);
 
     OrderResult result = service.checkout(
         principal("alice", "orders:write"),
@@ -84,15 +67,33 @@ class OrderApplicationServiceTest {
 
     assertThat(result.order().id()).isEqualTo(new OrderId("generated-order"));
     assertThat(result.order().sourceCartId()).isEqualTo(new CartId("alice-cart"));
+    // The cart is resolved by the authenticated subject (never a client-supplied cart id), so the
+    // by-subject lookup is the cart authorization: order-service makes no SpiceDB call at all.
     assertThat(paymentClient.commands())
         .extracting(PaymentAuthorizationCommand::cartId)
         .containsExactly(new CartId("alice-cart"));
     assertThat(paymentClient.idempotencyWasClaimedBeforePayment()).isTrue();
-    assertThat(authorizationClient.requests())
-        .containsExactly(new CheckRequest("user:alice", "cart:alice-cart", "read"));
-    // Order ownership is intrinsic (server-set owner_sub); checkout writes NO order SpiceDB
-    // relationship. The only SpiceDB call is the cart read gate above.
-    assertThat(authorizationClient.relationshipWrites()).isEmpty();
+  }
+
+  @Test
+  void checkout_rejects_when_no_cart_resolves_for_the_caller_and_does_not_persist() {
+    // The cart is resolved by subject; if the caller has no current cart, checkout fails before
+    // payment and no order row is committed. There is no SpiceDB gate — the by-subject resolution
+    // is the cart authorization.
+    RecordingPaymentClient paymentClient = new RecordingPaymentClient();
+    RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of());
+    CartLookup emptyCartLookup = subject -> Optional.empty();
+    OrderApplicationService service = service(orderRepository, emptyCartLookup, paymentClient);
+
+    assertThatThrownBy(() -> service.checkout(
+            principal("alice", "orders:write"),
+            checkoutCommand(),
+            new IdempotencyKey("key-1")))
+        .isInstanceOf(OrderNotFoundException.class)
+        .hasMessageContaining("cart not found for current user");
+
+    assertThat(paymentClient.commands()).isEmpty();
+    assertThat(orderRepository.saveCount()).isZero();
   }
 
   @Test
@@ -103,7 +104,6 @@ class OrderApplicationServiceTest {
         new RecordingOrderRepository(List.of()),
         cartLookup(),
         idempotencyRepository,
-        authorizationClientWithAliceCartRead(),
         paymentClient);
 
     service.checkout(principal("alice", "orders:write"), checkoutCommand(), new IdempotencyKey("key-1"));
@@ -119,7 +119,6 @@ class OrderApplicationServiceTest {
         new RecordingOrderRepository(List.of()),
         cartLookup(),
         new FailingIdempotencyRepository(),
-        authorizationClientWithAliceCartRead(),
         paymentClient);
 
     assertThatThrownBy(() -> service.checkout(
@@ -133,33 +132,11 @@ class OrderApplicationServiceTest {
   }
 
   @Test
-  void checkout_with_denied_cart_relationship_does_not_call_payment_or_save() {
-    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
-    RecordingPaymentClient paymentClient = new RecordingPaymentClient();
-    RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of());
-    OrderApplicationService service = service(orderRepository, cartLookup(), authorizationClient, paymentClient);
-
-    assertThatThrownBy(() -> service.checkout(
-            principal("alice", "orders:write"),
-            checkoutCommand(),
-            new IdempotencyKey("key-1")))
-        .isInstanceOf(AuthorizationDeniedException.class)
-        .hasMessageContaining("resource authorization denied");
-
-    assertThat(authorizationClient.requests())
-        .containsExactly(new CheckRequest("user:alice", "cart:alice-cart", "read"));
-    assertThat(paymentClient.commands()).isEmpty();
-    assertThat(orderRepository.saveCount()).isZero();
-  }
-
-  @Test
   void idempotent_replay_returns_same_order_without_double_authorizing_payment() {
-    RecordingAuthorizationClient authorizationClient = authorizationClientWithAliceCartRead();
     RecordingPaymentClient paymentClient = new RecordingPaymentClient();
     OrderApplicationService service = service(
         new RecordingOrderRepository(List.of()),
         cartLookup(),
-        authorizationClient,
         paymentClient);
     CommercePrincipal principal = principal("alice", "orders:write");
     IdempotencyKey key = new IdempotencyKey("key-1");
@@ -169,16 +146,12 @@ class OrderApplicationServiceTest {
 
     assertThat(replay.order().id()).isEqualTo(first.order().id());
     assertThat(paymentClient.commands()).hasSize(1);
-    // Ownership is intrinsic; neither the initial checkout nor the replay writes a SpiceDB
-    // relationship.
-    assertThat(authorizationClient.relationshipWrites()).isEmpty();
   }
 
   @Test
   void idempotent_replay_recovers_missing_order_with_reserved_order_id() {
     RecordingCartLookup cartLookup = cartLookup();
     RecordingIdempotencyRepository idempotencyRepository = new RecordingIdempotencyRepository();
-    RecordingAuthorizationClient authorizationClient = authorizationClientWithAliceCartRead();
     RecordingPaymentClient paymentClient = new RecordingPaymentClient();
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of());
     CheckoutCommand command = checkoutCommand();
@@ -190,7 +163,6 @@ class OrderApplicationServiceTest {
         orderRepository,
         cartLookup,
         idempotencyRepository,
-        authorizationClient,
         paymentClient);
 
     OrderResult recovered = service.checkout(principal("alice", "orders:write"), command, key);
@@ -200,8 +172,6 @@ class OrderApplicationServiceTest {
     assertThat(paymentClient.commands())
         .extracting(PaymentAuthorizationCommand::orderId)
         .containsExactly(reservedOrderId);
-    // Recover-forward completes the reserved order without writing any SpiceDB relationship.
-    assertThat(authorizationClient.relationshipWrites()).isEmpty();
   }
 
   @Test
@@ -210,7 +180,6 @@ class OrderApplicationServiceTest {
     OrderApplicationService service = service(
         new RecordingOrderRepository(List.of()),
         cartLookup(),
-        authorizationClientWithAliceCartRead(),
         paymentClient);
     CommercePrincipal principal = principal("alice", "orders:write");
     IdempotencyKey key = new IdempotencyKey("key-1");
@@ -227,19 +196,15 @@ class OrderApplicationServiceTest {
   }
 
   @Test
-  void read_requires_read_scope_before_resource_check() {
-    RecordingAuthorizationClient authorizationClient = authorizationClientWithAliceOrderRead();
+  void read_requires_read_scope_before_owner_check() {
     OrderApplicationService service = service(
         new RecordingOrderRepository(List.of(aliceOrder())),
         cartLookup(),
-        authorizationClient,
         new RecordingPaymentClient());
 
     assertThatThrownBy(() -> service.getOrder(principal("alice", "orders:write"), new OrderId("alice-order")))
         .isInstanceOf(AuthorizationDeniedException.class)
         .hasMessageContaining("missing required scope orders:read");
-
-    assertThat(authorizationClient.requests()).isEmpty();
   }
 
   @Test
@@ -247,7 +212,6 @@ class OrderApplicationServiceTest {
     // Gate 4 (list form): order ownership is intrinsic (server-set owner_sub). The history list is
     // the caller's own rows, selected by owner_sub == the authenticated subject. bob's order is never
     // considered, and the list makes NO SpiceDB call at all.
-    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(
         aliceOrder(),
         Order.confirmed(
@@ -255,7 +219,7 @@ class OrderApplicationServiceTest {
             List.of(new OrderLine(new ProductId("starter-mug"), 1, Money.usd("12.50"))),
             Money.usd("12.50"), "auth-bob-order", NOW)));
     OrderApplicationService service = service(
-        orderRepository, cartLookup(), authorizationClient, new RecordingPaymentClient());
+        orderRepository, cartLookup(), new RecordingPaymentClient());
 
     Page<OrderResult> page = service.listOrders(principal("alice", "orders:read"), 10, null);
 
@@ -263,38 +227,6 @@ class OrderApplicationServiceTest {
         .extracting(result -> result.order().id())
         .containsExactly(new OrderId("alice-order"));
     assertThat(page.nextCursor()).isNull();
-    // The list consults no SpiceDB: ownership is a data attribute, not a relationship.
-    assertThat(authorizationClient.requests()).isEmpty();
-  }
-
-  @Test
-  void checkout_denies_and_does_not_persist_when_cart_gate_spicedb_unavailable() {
-    // The cart read gate is still SpiceDB (cart ownership is dynamically provisioned). If SpiceDB is
-    // unavailable when that check runs, checkout denies and no order row is committed.
-    RecordingAuthorizationClient failingSpiceDb = new RecordingAuthorizationClient(
-        new AuthorizationClient() {
-          @Override
-          public AuthorizationDecision check(SubjectRef s, ResourceRef r, Permission p) {
-            throw new AuthorizationUnavailableException("SpiceDB down");
-          }
-
-          @Override
-          public void writeRelationship(Relationship r) {
-            // Not reached: checkout no longer writes an order relationship.
-          }
-        });
-    RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of());
-    OrderApplicationService service = service(
-        orderRepository, cartLookup(), failingSpiceDb, new RecordingPaymentClient());
-
-    assertThatThrownBy(() -> service.checkout(
-            principal("alice", "orders:write"),
-            checkoutCommand(),
-            new IdempotencyKey("key-1")))
-        .isInstanceOf(AuthorizationDeniedException.class)
-        .hasMessageContaining("unavailable");
-
-    assertThat(orderRepository.saveCount()).isZero();
   }
 
   @Test
@@ -302,11 +234,10 @@ class OrderApplicationServiceTest {
     // Three orders owned by alice, pageSize=2 → the two newest ids DESC plus a cursor keyed on the
     // last returned id; the second page returns the oldest with a null cursor. The domain owns the
     // id-DESC recency order.
-    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(
         aliceOrderWithId("alice-03"), aliceOrderWithId("alice-02"), aliceOrderWithId("alice-01")));
     OrderApplicationService service = service(
-        orderRepository, cartLookup(), authorizationClient, new RecordingPaymentClient());
+        orderRepository, cartLookup(), new RecordingPaymentClient());
 
     Page<OrderResult> first = service.listOrders(principal("alice", "orders:read"), 2, null);
     assertThat(first.items())
@@ -326,28 +257,25 @@ class OrderApplicationServiceTest {
   @Test
   void list_orders_is_empty_when_caller_owns_none() {
     // The only stored order is bob's; alice owns nothing → empty page, null cursor. No SpiceDB call.
-    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(
         Order.confirmed(
             new OrderId("bob-order"), "bob", new CartId("bob-cart"),
             List.of(new OrderLine(new ProductId("starter-mug"), 1, Money.usd("12.50"))),
             Money.usd("12.50"), "auth-bob-order", NOW)));
     OrderApplicationService service = service(
-        orderRepository, cartLookup(), authorizationClient, new RecordingPaymentClient());
+        orderRepository, cartLookup(), new RecordingPaymentClient());
 
     Page<OrderResult> page = service.listOrders(principal("alice", "orders:read"), 10, null);
 
     assertThat(page.items()).isEmpty();
     assertThat(page.nextCursor()).isNull();
-    assertThat(authorizationClient.requests()).isEmpty();
   }
 
   @Test
   void get_order_allows_the_owner() {
-    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
     OrderApplicationService service = service(
-        orderRepository, cartLookup(), authorizationClient, new RecordingPaymentClient());
+        orderRepository, cartLookup(), new RecordingPaymentClient());
 
     OrderResult read = service.getOrder(principal("alice", "orders:read"), new OrderId("alice-order"));
 
@@ -358,10 +286,9 @@ class OrderApplicationServiceTest {
   void get_order_hides_non_owned_order_as_not_found() {
     // A non-owner gets 404 (OrderNotFoundException), never a distinct 403, so order ids cannot be
     // enumerated. Ownership is an intrinsic data attribute, not a SpiceDB denial.
-    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
     OrderApplicationService service = service(
-        orderRepository, cartLookup(), authorizationClient, new RecordingPaymentClient());
+        orderRepository, cartLookup(), new RecordingPaymentClient());
 
     assertThatThrownBy(() ->
             service.getOrder(principal("mallory", "orders:read"), new OrderId("alice-order")))
@@ -374,7 +301,6 @@ class OrderApplicationServiceTest {
     OrderApplicationService service = service(
         orderRepository,
         cartLookup(),
-        recordingClient(new InMemoryAuthorizationClient()),
         new RecordingPaymentClient());
 
     OrderResult result = service.cancelOrder(principal("alice", "orders:write"), new OrderId("alice-order"));
@@ -390,7 +316,6 @@ class OrderApplicationServiceTest {
     OrderApplicationService service = service(
         orderRepository,
         cartLookup(),
-        recordingClient(new InMemoryAuthorizationClient()),
         new RecordingPaymentClient());
 
     assertThatThrownBy(() ->
@@ -403,13 +328,11 @@ class OrderApplicationServiceTest {
   private static OrderApplicationService service(
       OrderRepository orderRepository,
       CartLookup cartLookup,
-      AuthorizationClient authorizationClient,
       PaymentClient paymentClient) {
     return service(
         orderRepository,
         cartLookup,
         new RecordingIdempotencyRepository(),
-        authorizationClient,
         paymentClient);
   }
 
@@ -417,7 +340,6 @@ class OrderApplicationServiceTest {
       OrderRepository orderRepository,
       CartLookup cartLookup,
       IdempotencyRepository idempotencyRepository,
-      AuthorizationClient authorizationClient,
       PaymentClient paymentClient) {
     return new OrderApplicationService(
         orderRepository,
@@ -426,7 +348,6 @@ class OrderApplicationServiceTest {
         new OrderCheckoutPersistence(orderRepository, idempotencyRepository),
         paymentClient,
         new ScopeAuthorizer(),
-        new ResourceAuthorizer(authorizationClient),
         new CursorPaginator(20, 100),
         () -> new OrderId("generated-order"),
         Clock.fixed(NOW, ZoneOffset.UTC));
@@ -459,59 +380,6 @@ class OrderApplicationServiceTest {
         Money.usd("12.50"),
         "auth-" + id,
         NOW);
-  }
-
-  private static RecordingAuthorizationClient authorizationClientWithAliceCartRead() {
-    return recordingClient(new InMemoryAuthorizationClient()
-        .grant(SubjectRef.user("alice"), ALICE_CART, READ));
-  }
-
-  private static RecordingAuthorizationClient authorizationClientWithAliceOrderRead() {
-    return recordingClient(new InMemoryAuthorizationClient()
-        .grant(SubjectRef.user("alice"), ALICE_ORDER, READ));
-  }
-
-  private static RecordingAuthorizationClient recordingClient(AuthorizationClient delegate) {
-    return new RecordingAuthorizationClient(delegate);
-  }
-
-  private record CheckRequest(String subject, String resource, String permission) {
-  }
-
-  private static final class RecordingAuthorizationClient implements AuthorizationClient {
-
-    private final AuthorizationClient delegate;
-    private final List<CheckRequest> requests = Collections.synchronizedList(new ArrayList<>());
-    private final List<Relationship> relationshipWrites = Collections.synchronizedList(new ArrayList<>());
-
-    private RecordingAuthorizationClient(AuthorizationClient delegate) {
-      this.delegate = delegate;
-    }
-
-    @Override
-    public AuthorizationDecision check(SubjectRef subject, ResourceRef resource, Permission permission) {
-      requests.add(new CheckRequest(subject.toString(), resource.toString(), permission.value()));
-      return delegate.check(subject, resource, permission);
-    }
-
-    @Override
-    public void writeRelationship(Relationship relationship) {
-      relationshipWrites.add(relationship);
-      delegate.writeRelationship(relationship);
-    }
-
-    @Override
-    public void deleteRelationship(Relationship relationship) {
-      delegate.deleteRelationship(relationship);
-    }
-
-    List<CheckRequest> requests() {
-      return List.copyOf(requests);
-    }
-
-    List<Relationship> relationshipWrites() {
-      return List.copyOf(relationshipWrites);
-    }
   }
 
   private static final class RecordingCartLookup implements CartLookup {

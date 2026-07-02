@@ -9,9 +9,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Boot-time fail-closed guard against shipping a committed dev secret to a non-local profile.
- * order-service seeds dev defaults for its datasource password, its SpiceDB preshared key, and
- * the inter-service client secret used to call payment-service; each default carries the marker
- * {@value SecretSentinel#MARKER} (shared via {@link SecretSentinel}).
+ * order-service seeds dev defaults for its datasource password and the inter-service client secret
+ * used to call payment-service; each default carries the marker {@value SecretSentinel#MARKER}
+ * (shared via {@link SecretSentinel}). Order-service has no SpiceDB preshared key to guard.
  *
  * <p>The guard fails closed: any secret still holding the sentinel aborts boot under
  * <em>any</em> profile that is not an explicit local-dev profile (local/dev/test) — including
@@ -34,14 +34,12 @@ class SecretSentinelGuard {
   @PostConstruct
   void validateOnStartup() {
     String datasourcePassword = env.getProperty("spring.datasource.password");
-    String spicedbPresharedKey = env.getProperty("order.spicedb.preshared-key");
     String paymentClientSecret = env.getProperty("order.payment.client-secret");
 
     boolean datasourceIsSentinel = SecretSentinel.containsSentinel(datasourcePassword);
-    boolean spicedbIsSentinel = SecretSentinel.containsSentinel(spicedbPresharedKey);
     boolean paymentClientSecretIsSentinel = SecretSentinel.containsSentinel(paymentClientSecret);
 
-    if (!datasourceIsSentinel && !spicedbIsSentinel && !paymentClientSecretIsSentinel) {
+    if (!datasourceIsSentinel && !paymentClientSecretIsSentinel) {
       return;
     }
 
@@ -51,15 +49,11 @@ class SecretSentinelGuard {
       // SpringApplication.run() exits non-zero.
       throw new IllegalStateException(
           "Refusing to run with default dev secrets outside a local profile. Set "
-              + "ORDER_DATASOURCE_PASSWORD, SPICEDB_PRESHARED_KEY, and "
-              + "ORDER_PAYMENT_CLIENT_SECRET explicitly.");
+              + "ORDER_DATASOURCE_PASSWORD and ORDER_PAYMENT_CLIENT_SECRET explicitly.");
     }
 
     if (datasourceIsSentinel) {
       log.warn("ORDER_DATASOURCE_PASSWORD is the local-dev sentinel — replace before any non-local deploy.");
-    }
-    if (spicedbIsSentinel) {
-      log.warn("SPICEDB_PRESHARED_KEY is the local-dev sentinel — replace before any non-local deploy.");
     }
     if (paymentClientSecretIsSentinel) {
       log.warn("ORDER_PAYMENT_CLIENT_SECRET is the local-dev sentinel — replace before any non-local deploy.");

@@ -25,16 +25,8 @@ import com.example.commerce.order.service.OrderCheckoutPersistence;
 import com.example.commerce.order.service.PaymentAuthorization;
 import com.example.commerce.order.service.PaymentAuthorizationCommand;
 import com.example.commerce.order.service.PaymentClient;
-import com.example.commerce.security.AuthorizationClient;
-import com.example.commerce.security.AuthorizationDecision;
 import com.example.commerce.security.CommercePrincipal;
-import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.Permission;
-import com.example.commerce.security.Relationship;
-import com.example.commerce.security.ResourceAuthorizer;
-import com.example.commerce.security.ResourceRef;
 import com.example.commerce.security.ScopeAuthorizer;
-import com.example.commerce.security.SubjectRef;
 import com.example.commerce.web.error.CommerceErrorProperties;
 import com.example.commerce.web.error.GlobalExceptionHandler;
 import com.example.commerce.web.pagination.CursorPaginator;
@@ -68,7 +60,6 @@ class OrderWebErrorHandlingTest {
       new OrderCheckoutPersistence(orderRepository, idempotencyRepository),
       new RecordingPaymentClient(),
       new ScopeAuthorizer(),
-      new ResourceAuthorizer(new AllowingAuthorizationClient()),
       new CursorPaginator(20, 100),
       () -> new OrderId("generated-order"),
       Clock.fixed(NOW, ZoneOffset.UTC));
@@ -356,21 +347,6 @@ class OrderWebErrorHandlingTest {
     @Override
     public PaymentAuthorization authorize(PaymentAuthorizationCommand command) {
       return new PaymentAuthorization("auth-" + command.orderId().value());
-    }
-  }
-
-  private static final class AllowingAuthorizationClient implements AuthorizationClient {
-
-    @Override
-    public AuthorizationDecision check(SubjectRef subject, ResourceRef resource, Permission permission) {
-      return AuthorizationDecision.allow(
-          DecisionTrace.resource(true, subject, resource, permission, "relationship_found"));
-    }
-
-    @Override
-    public void writeRelationship(Relationship relationship) {
-      // Test fake: retained for the AuthorizationClient contract; checkout no longer writes an
-      // order relationship (order ownership is intrinsic).
     }
   }
 }

@@ -9,9 +9,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Boot-time fail-closed guard against shipping a committed dev secret to a non-local profile.
- * cart-service seeds dev defaults for its datasource password and SpiceDB preshared key so the
- * stack is zero-config locally; each default carries the marker {@value SecretSentinel#MARKER}
- * (shared via {@link SecretSentinel}).
+ * cart-service seeds a dev default for its datasource password so the stack is zero-config
+ * locally; that default carries the marker {@value SecretSentinel#MARKER} (shared via
+ * {@link SecretSentinel}). Cart does not use SpiceDB, so there is no SpiceDB key to guard here.
  *
  * <p>The guard fails closed: any secret still holding the sentinel aborts boot under
  * <em>any</em> profile that is not an explicit local-dev profile (local/dev/test) — including
@@ -34,12 +34,8 @@ class SecretSentinelGuard {
   @PostConstruct
   void validateOnStartup() {
     String datasourcePassword = env.getProperty("spring.datasource.password");
-    String spicedbPresharedKey = env.getProperty("cart.spicedb.preshared-key");
 
-    boolean datasourceIsSentinel = SecretSentinel.containsSentinel(datasourcePassword);
-    boolean spicedbIsSentinel = SecretSentinel.containsSentinel(spicedbPresharedKey);
-
-    if (!datasourceIsSentinel && !spicedbIsSentinel) {
+    if (!SecretSentinel.containsSentinel(datasourcePassword)) {
       return;
     }
 
@@ -49,14 +45,9 @@ class SecretSentinelGuard {
       // SpringApplication.run() exits non-zero.
       throw new IllegalStateException(
           "Refusing to run with default dev secrets outside a local profile. "
-              + "Set CART_DATASOURCE_PASSWORD and CART_SPICEDB_PRESHARED_KEY explicitly.");
+              + "Set CART_DATASOURCE_PASSWORD explicitly.");
     }
 
-    if (datasourceIsSentinel) {
-      log.warn("CART_DATASOURCE_PASSWORD is the local-dev sentinel — replace before any non-local deploy.");
-    }
-    if (spicedbIsSentinel) {
-      log.warn("CART_SPICEDB_PRESHARED_KEY is the local-dev sentinel — replace before any non-local deploy.");
-    }
+    log.warn("CART_DATASOURCE_PASSWORD is the local-dev sentinel — replace before any non-local deploy.");
   }
 }

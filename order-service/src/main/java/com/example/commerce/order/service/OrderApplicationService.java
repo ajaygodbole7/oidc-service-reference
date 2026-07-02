@@ -8,7 +8,6 @@ import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
 import com.example.commerce.security.AuthorizationDeniedException;
 import com.example.commerce.security.Permission;
-import com.example.commerce.security.ResourceAuthorizer;
 import com.example.commerce.security.ResourceRef;
 import com.example.commerce.security.ScopeAuthorizer;
 import com.example.commerce.security.SubjectRef;
@@ -25,10 +24,10 @@ public final class OrderApplicationService {
 
   private static final String ORDERS_READ = "orders:read";
   private static final String ORDERS_WRITE = "orders:write";
-  private static final Permission CART_READ = new Permission("read");
   // Trace labels for the order owner-identity decision (gate 4 for orders is an ownership attribute
   // check, not a SpiceDB relationship: ownership is intrinsic to the order, so it is not materialized
-  // in SpiceDB). Cart still uses SpiceDB (CART_READ) because cart ownership is dynamically provisioned.
+  // in SpiceDB). Order-service has no SpiceDB dependency: checkout resolves the caller's own cart by
+  // subject, so there is no cart resource relationship to check either.
   private static final Permission ORDER_READ = new Permission("read");
   private static final Permission ORDER_CANCEL = new Permission("cancel");
 
@@ -38,7 +37,6 @@ public final class OrderApplicationService {
   private final OrderCheckoutPersistence checkoutPersistence;
   private final PaymentClient paymentClient;
   private final ScopeAuthorizer scopeAuthorizer;
-  private final ResourceAuthorizer resourceAuthorizer;
   private final CursorPaginator paginator;
   private final Supplier<OrderId> orderIdGenerator;
   private final Clock clock;
@@ -50,7 +48,6 @@ public final class OrderApplicationService {
       OrderCheckoutPersistence checkoutPersistence,
       PaymentClient paymentClient,
       ScopeAuthorizer scopeAuthorizer,
-      ResourceAuthorizer resourceAuthorizer,
       CursorPaginator paginator,
       TsidGenerator tsidGenerator) {
     this(
@@ -60,7 +57,6 @@ public final class OrderApplicationService {
         checkoutPersistence,
         paymentClient,
         scopeAuthorizer,
-        resourceAuthorizer,
         paginator,
         // Reserved up front by the recover-forward state machine; TSID is sortable and replaces UUID.
         () -> new OrderId(tsidGenerator.newId()),
@@ -74,7 +70,6 @@ public final class OrderApplicationService {
       OrderCheckoutPersistence checkoutPersistence,
       PaymentClient paymentClient,
       ScopeAuthorizer scopeAuthorizer,
-      ResourceAuthorizer resourceAuthorizer,
       CursorPaginator paginator,
       Supplier<OrderId> orderIdGenerator,
       Clock clock) {
@@ -84,7 +79,6 @@ public final class OrderApplicationService {
     this.checkoutPersistence = checkoutPersistence;
     this.paymentClient = paymentClient;
     this.scopeAuthorizer = scopeAuthorizer;
-    this.resourceAuthorizer = resourceAuthorizer;
     this.paginator = paginator;
     this.orderIdGenerator = orderIdGenerator;
     this.clock = clock;
@@ -95,9 +89,11 @@ public final class OrderApplicationService {
     List<DecisionTrace> traces = new ArrayList<>();
     traces.add(scopeAuthorizer.requireScope(principal, ORDERS_WRITE));
 
+    // The cart is resolved by the authenticated subject (never a client-supplied cart id), so this
+    // by-subject lookup already returns only the caller's own cart — that resolution is the cart
+    // authorization. There is no SpiceDB cart#read gate: cart ownership is intrinsic, not a relationship.
     CartSnapshot cart = cartLookup.findCurrentCartForSubject(principal.subject())
         .orElseThrow(() -> new OrderNotFoundException("cart not found for current user"));
-    traces.add(resourceAuthorizer.requireAllowed(principal, cartResource(cart), CART_READ));
 
     String requestFingerprint = command.requestFingerprint(cart);
     OrderId orderId = orderIdGenerator.get();
@@ -184,10 +180,6 @@ public final class OrderApplicationService {
     }
     orderRepository.save(order);
     return new OrderResult(order, List.of(scopeTrace, ownerTrace));
-  }
-
-  private static ResourceRef cartResource(CartSnapshot cart) {
-    return new ResourceRef("cart", cart.id().value());
   }
 
   private static ResourceRef orderResource(OrderId orderId) {

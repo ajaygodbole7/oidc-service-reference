@@ -87,15 +87,29 @@ for svc in cart catalog order payment; do
   pass "ARCH-LAYERING-$svc" "$svc: domain pure, web free of persistence, gates only at the service boundary"
 done
 
+# Every browser-facing service invokes the coarse scope gate (gate 3).
 for svc in cart catalog order; do
   base="$svc-service/src/main/java/com/example/commerce/$svc"
   assert_import_present "$base/service" \
     "^import com\.example\.commerce\.security\.ScopeAuthorizer" \
     "ARCH-GATE-SCOPE-PRESENT-$svc" "service layer must invoke the scope gate: $svc"
-  assert_import_present "$base/service" \
-    "^import com\.example\.commerce\.security\.ResourceAuthorizer" \
-    "ARCH-GATE-RESOURCE-PRESENT-$svc" "service layer must invoke the SpiceDB resource gate: $svc"
-  pass "ARCH-GATES-PRESENT-$svc" "$svc service invokes both the scope and resource gates"
+  pass "ARCH-GATE-SCOPE-PRESENT-$svc" "$svc service invokes the scope gate"
+done
+
+# The SpiceDB resource gate (gate 4, ReBAC) is used ONLY where access is genuinely relational:
+# catalog store management. Cart and order authorize intrinsic ownership as data in the service
+# (owner-identity check), so they must NOT import ResourceAuthorizer.
+assert_import_present "catalog-service/src/main/java/com/example/commerce/catalog/service" \
+  "^import com\.example\.commerce\.security\.ResourceAuthorizer" \
+  "ARCH-GATE-RESOURCE-PRESENT-catalog" "catalog service layer must invoke the SpiceDB resource gate"
+pass "ARCH-GATE-RESOURCE-PRESENT-catalog" "catalog service invokes the SpiceDB resource gate"
+
+for svc in cart order; do
+  base="$svc-service/src/main/java/com/example/commerce/$svc"
+  assert_no_import "$base" \
+    "^import (static )?com\.example\.commerce\.security\.ResourceAuthorizer" \
+    "ARCH-NO-REBAC-FOR-INTRINSIC-$svc" "$svc must NOT use SpiceDB (ownership is intrinsic, checked as data)"
+  pass "ARCH-NO-REBAC-FOR-INTRINSIC-$svc" "$svc authorizes intrinsic ownership as data, not via SpiceDB"
 done
 
 # commerce-web-starter is a generic shared web module: it may depend on commerce-security-common for

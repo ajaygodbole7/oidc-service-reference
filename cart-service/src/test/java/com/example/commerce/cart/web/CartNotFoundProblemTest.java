@@ -9,10 +9,7 @@ import com.example.commerce.cart.domain.Cart;
 import com.example.commerce.cart.domain.CartId;
 import com.example.commerce.cart.domain.CartRepository;
 import com.example.commerce.cart.service.CartApplicationService;
-import com.example.commerce.security.AuthorizationDecision;
 import com.example.commerce.security.CommercePrincipal;
-import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.ResourceAuthorizer;
 import com.example.commerce.security.ScopeAuthorizer;
 import com.example.commerce.web.error.CommerceErrorProperties;
 import com.example.commerce.web.error.GlobalExceptionHandler;
@@ -32,10 +29,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class CartNotFoundProblemTest {
 
   private final CartApplicationService service = new CartApplicationService(
-      new EmptyCartRepository(),
-      new ScopeAuthorizer(),
-      new ResourceAuthorizer((subject, resource, permission) -> AuthorizationDecision.allow(
-          DecisionTrace.resource(true, subject, resource, permission, "relationship_found"))));
+      new EmptyCartRepository(), new ScopeAuthorizer());
   private final MockMvc mockMvc = MockMvcBuilders
       .standaloneSetup(new CartController(service))
       .setControllerAdvice(new GlobalExceptionHandler(errorProperties()))
