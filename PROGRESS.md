@@ -22,6 +22,37 @@ Every session must leave these sections populated:
 
 ## Current slice
 
+Authz doctrine coherence pass: "ReBAC only where genuinely relational (store management)" —
+ACCEPTED + COMMITTED 2026-07-02 (commits `92ab9f7` code, `ceb3bf7` docs, `23c0d3e` SEC harness).
+Human-directed. The repo's framing moved OFF "SpiceDB four-gate ReBAC is the centerpiece" to the
+honest end of the doctrine developed with the human: **one decision point, three homes for a fact** —
+RBAC = JWT scopes (gate 3); ReBAC = SpiceDB, used in exactly ONE place (catalog `store#manage`, the
+one genuinely relational access); intrinsic ownership (cart AND order) = an `owner_sub` data
+attribute checked in the application service, non-owner = 404. See the memory note
+`authz-doctrine-rebac-only-when-relational`.
+
+- Cart joined order as intrinsic-ownership: cart-service dropped `ResourceAuthorizer`/SpiceDB,
+  dynamic provisioning, the cart SpiceDB client/config/preshared-key guard, and the cart test
+  fixtures; getCart/removeItem are owner-identity (non-owner 404), addItem sets `owner_sub` on first
+  add. order-service checkout dropped its last SpiceDB use (the cart#read gate — the by-subject cart
+  lookup is the authorization), so order-service now has no SpiceDB dependency at all.
+- Schema/seed: only `user` + `store` remain (no cart, no order). `InMemoryAuthorizationClient` lost
+  its cart branch. `verify-spicedb-static` now asserts cart/order are NOT in the schema and no
+  cart/order tuples are seeded; `verify-architecture` asserts only catalog imports `ResourceAuthorizer`
+  and cart/order do NOT.
+- SEC harness relocated: cart keeps the gateway/token-boundary cases + `SEC-CART-OWNER-ISOLATION`
+  (non-owner GET → 404); catalog now hosts the ReBAC proofs `SEC-SPICEDB-UNAVAILABLE` and
+  `SEC-RELATIONSHIP-REMOVAL-IMMEDIATE` (plus the existing anonymous-read-only/merchant-write). Note:
+  SpiceDB-down on catalog write is 403 ("authorization unavailable"), not 503 (ResourceAuthorizer
+  maps unavailable → denial).
+- Docs/AGENTS/PLAN reframed end-to-end (stranger re-read), em-dash-clean.
+
+Verified: full reactor clean test (all 7 modules), `verify-spicedb-static`, `verify-architecture`,
+then my own `verify-live-all` EXIT 0 (all SEC gates green) and browser E2E 12 passed / 5 skipped
+(scenario-gated) / 0 failed. Sibling context: the earlier "world-class publish?" review concluded the
+OIDC/BFF token boundary is the strongest, most-proven part; this pass removed the cart-vs-order
+SpiceDB inconsistency that was the one visible seam a senior reviewer would catch.
+
 SpiceDB LookupResources + persistent datastore + Zookie consistency — ACCEPTED + COMMITTED + PUSHED
 2026-07-01 (commits `83f3bb5` + `a405414`, pushed to origin/master; stack torn down after acceptance).
 Human-directed platform hardening (from the "Head of Eng" review punch-list). Two slices:
