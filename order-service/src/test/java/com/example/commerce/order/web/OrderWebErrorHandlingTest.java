@@ -30,7 +30,6 @@ import com.example.commerce.security.AuthorizationDecision;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
 import com.example.commerce.security.Permission;
-import com.example.commerce.security.ReadConsistency;
 import com.example.commerce.security.Relationship;
 import com.example.commerce.security.ResourceAuthorizer;
 import com.example.commerce.security.ResourceRef;
@@ -297,10 +296,9 @@ class OrderWebErrorHandlingTest {
     }
 
     @Override
-    public List<Order> findPageByIdsDesc(
-        java.util.Collection<String> allowedIds, @Nullable String afterId, int limit) {
+    public List<Order> findPageByOwnerSub(String ownerSub, @Nullable String afterId, int limit) {
       return orders.values().stream()
-          .filter(order -> allowedIds.contains(order.id().value()))
+          .filter(order -> order.ownerSub().equals(ownerSub))
           .filter(order -> afterId == null || order.id().value().compareTo(afterId) < 0)
           .sorted((left, right) -> right.id().value().compareTo(left.id().value()))
           .limit(limit)
@@ -370,16 +368,9 @@ class OrderWebErrorHandlingTest {
     }
 
     @Override
-    public List<String> lookupResources(
-        SubjectRef subject, String resourceType, Permission permission, ReadConsistency consistency) {
-      // Test fake: the caller owns both fixture orders, so the history list sees both ids. The
-      // repository sorts them id-DESC and the cursor keys on the first when a page is truncated.
-      return List.of("alice-order", "alice-cancelled-order");
-    }
-
-    @Override
     public void writeRelationship(Relationship relationship) {
-      // Test fake: order ownership provisioning is allowed in controller tests.
+      // Test fake: retained for the AuthorizationClient contract; checkout no longer writes an
+      // order relationship (order ownership is intrinsic).
     }
   }
 }

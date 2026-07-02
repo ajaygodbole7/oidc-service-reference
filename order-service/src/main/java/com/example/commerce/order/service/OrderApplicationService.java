@@ -6,9 +6,8 @@ import com.example.commerce.order.domain.OrderId;
 import com.example.commerce.order.domain.OrderRepository;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
+import com.example.commerce.security.AuthorizationDeniedException;
 import com.example.commerce.security.Permission;
-import com.example.commerce.security.ReadConsistency;
-import com.example.commerce.security.Relationship;
 import com.example.commerce.security.ResourceAuthorizer;
 import com.example.commerce.security.ResourceRef;
 import com.example.commerce.security.ScopeAuthorizer;
@@ -26,12 +25,12 @@ public final class OrderApplicationService {
 
   private static final String ORDERS_READ = "orders:read";
   private static final String ORDERS_WRITE = "orders:write";
-  private static final String ORDER_RESOURCE_TYPE = "order";
   private static final Permission CART_READ = new Permission("read");
+  // Trace labels for the order owner-identity decision (gate 4 for orders is an ownership attribute
+  // check, not a SpiceDB relationship: ownership is intrinsic to the order, so it is not materialized
+  // in SpiceDB). Cart still uses SpiceDB (CART_READ) because cart ownership is dynamically provisioned.
   private static final Permission ORDER_READ = new Permission("read");
   private static final Permission ORDER_CANCEL = new Permission("cancel");
-  // Owner-only list permission for order history (LookupResources); read stays owner+support.
-  private static final Permission ORDER_OWNED = new Permission("owned");
 
   private final OrderRepository orderRepository;
   private final CartLookup cartLookup;
@@ -107,7 +106,7 @@ public final class OrderApplicationService {
     if (!claimed) {
       IdempotencyRecord existing = existingClaim(principal.subject(), idempotencyKey, requestFingerprint);
       return orderRepository.findById(existing.orderId())
-          .map(order -> replayCompletedOrder(principal, order, traces))
+          .map(order -> new OrderResult(order, List.copyOf(traces)))
           .orElseGet(() -> completeClaimedCheckout(
               principal, command, idempotencyKey, existing.orderId(), cart, traces));
     }
@@ -137,20 +136,18 @@ public final class OrderApplicationService {
         cart.total(),
         authorization.authorizationId(),
         clock.instant());
-    // SpiceDB owner relationship is written BEFORE the Postgres commit so a SpiceDB outage
-    // between the two calls cannot leave a charged, committed order permanently orphaned.
-    // A SpiceDB failure here throws and the @Transactional in persistAndLink never commits.
-    ensureOrderOwner(principal, orderId, traces);
+    // Ownership is intrinsic: Order.confirmed sets owner_sub to the caller. There is no SpiceDB
+    // owner relationship to write (and therefore no charged-but-orphaned-order window to guard).
     Order saved = checkoutPersistence.persistAndLink(principal.subject(), idempotencyKey, order);
     return new OrderResult(saved, List.copyOf(traces));
   }
 
   public OrderResult getOrder(CommercePrincipal principal, OrderId orderId) {
     DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, ORDERS_READ);
-    DecisionTrace resourceTrace = resourceAuthorizer.requireAllowed(principal, orderResource(orderId), ORDER_READ);
     Order order = orderRepository.findById(orderId)
         .orElseThrow(() -> new OrderNotFoundException("order not found: " + orderId.value()));
-    return new OrderResult(order, List.of(scopeTrace, resourceTrace));
+    DecisionTrace ownerTrace = requireOwner(principal, order, ORDER_READ);
+    return new OrderResult(order, List.of(scopeTrace, ownerTrace));
   }
 
   public Page<OrderResult> listOrders(
@@ -158,21 +155,17 @@ public final class OrderApplicationService {
     DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, ORDERS_READ);
     int pageSize = paginator.resolveLimit(limit);
     String afterId = CursorPaginator.decodeCursor(cursor);
-    // Gate 4, list form: SpiceDB LookupResources returns exactly the order ids this subject may read
-    // (owner or support), so there is no fetch-then-filter scan and no per-row Check fan-out. SpiceDB
-    // is the authority for the set; Postgres only keyset-pages the returned ids in recency order.
-    // READ_YOUR_WRITES pins the lookup at least as fresh as this instance's most recent owner write,
-    // so an order just persisted at checkout appears immediately. owner_sub is never an authz shortcut.
-    ResourceAuthorizer.AllowedResourceIds allowed = resourceAuthorizer.lookupAllowedResourceIds(
-        principal, ORDER_RESOURCE_TYPE, ORDER_OWNED, ReadConsistency.READ_YOUR_WRITES);
-    List<Order> window = orderRepository.findPageByIdsDesc(allowed.ids(), afterId, pageSize + 1);
+    // Order history is the caller's own orders. Ownership is intrinsic (server-set owner_sub), so
+    // this is identity-scoped retrieval for the authenticated subject, authorized by the orders:read
+    // scope - not a per-order SpiceDB grant. The subject comes from the validated token, never the
+    // request, so this is a scoped read of the caller's own data, not a WHERE owner_id IDOR shortcut.
+    List<Order> window = orderRepository.findPageByOwnerSub(principal.subject(), afterId, pageSize + 1);
     boolean hasMore = window.size() > pageSize;
     List<Order> pageRows = hasMore ? window.subList(0, pageSize) : window;
+    DecisionTrace ownerTrace = ownerScopedListTrace(principal);
     List<OrderResult> items = pageRows.stream()
-        .map(order -> new OrderResult(order, List.of(scopeTrace, allowed.trace())))
+        .map(order -> new OrderResult(order, List.of(scopeTrace, ownerTrace)))
         .toList();
-    // The cursor keys on the last returned id, which is always in the SpiceDB-allowed set, so a denied
-    // resource id can never be encoded. nextCursor is null only at the end of the allowed set.
     String nextCursor = hasMore
         ? CursorPaginator.encodeCursor(pageRows.get(pageRows.size() - 1).id().value())
         : null;
@@ -181,16 +174,16 @@ public final class OrderApplicationService {
 
   public OrderResult cancelOrder(CommercePrincipal principal, OrderId orderId) {
     DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, ORDERS_WRITE);
-    DecisionTrace resourceTrace = resourceAuthorizer.requireAllowed(principal, orderResource(orderId), ORDER_CANCEL);
     Order order = orderRepository.findById(orderId)
         .orElseThrow(() -> new OrderNotFoundException("order not found: " + orderId.value()));
+    DecisionTrace ownerTrace = requireOwner(principal, order, ORDER_CANCEL);
     try {
       order.cancel();
     } catch (IllegalStateException e) {
       throw new OrderAlreadyCancelledException("order already cancelled: " + orderId.value(), e);
     }
     orderRepository.save(order);
-    return new OrderResult(order, List.of(scopeTrace, resourceTrace));
+    return new OrderResult(order, List.of(scopeTrace, ownerTrace));
   }
 
   private static ResourceRef cartResource(CartSnapshot cart) {
@@ -211,14 +204,22 @@ public final class OrderApplicationService {
     return existing;
   }
 
-  private OrderResult replayCompletedOrder(
-      CommercePrincipal principal, Order existingOrder, List<DecisionTrace> traces) {
-    ensureOrderOwner(principal, existingOrder.id(), traces);
-    return new OrderResult(existingOrder, List.copyOf(traces));
+  // Gate 4 for orders: ownership is intrinsic to the order (server-set owner_sub), so access is an
+  // identity check against the authenticated subject, not a SpiceDB relationship. A non-owner is
+  // reported as not found so order ids cannot be enumerated by non-owners.
+  private DecisionTrace requireOwner(CommercePrincipal principal, Order order, Permission permission) {
+    SubjectRef subject = SubjectRef.user(principal.subject());
+    ResourceRef resource = orderResource(order.id());
+    if (!order.ownerSub().equals(principal.subject())) {
+      throw new OrderNotFoundException("order not found: " + order.id().value());
+    }
+    return DecisionTrace.resource(true, subject, resource, permission, "owner_match");
   }
 
-  private void ensureOrderOwner(CommercePrincipal principal, OrderId orderId, List<DecisionTrace> traces) {
-    traces.add(resourceAuthorizer.writeRelationship(
-        new Relationship(orderResource(orderId), "owner", SubjectRef.user(principal.subject()))));
+  // Bounded evidence for the history list: an owner-scoped read of the caller's own orders.
+  private static DecisionTrace ownerScopedListTrace(CommercePrincipal principal) {
+    return DecisionTrace.resource(
+        true, SubjectRef.user(principal.subject()), new ResourceRef("order", "*"),
+        ORDER_READ, "owner_scoped_list");
   }
 }

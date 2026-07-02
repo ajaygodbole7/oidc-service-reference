@@ -107,21 +107,13 @@ A multi-region deployment replicates the stack across regions and has to answer 
 state, the SpiceDB datastore, and the per-service Postgres databases live, and how a request in
 one region reads a relationship written in another. It is deferred because the reference uses a
 single Valkey session store, one SpiceDB on a single Postgres-backed datastore, and local
-Postgres, and the SpiceDB consistency the gates rely on has a different cost and meaning once the
-datastore spans regions.
+Postgres, and the `fully_consistent` SpiceDB reads the cart and catalog gates rely on have a
+different cost and meaning once the datastore spans regions (a Zookie/bounded-staleness read model
+is the usual answer there).
 
-One consistency detail is single-instance today and is the first thing a horizontal scale-out must
-fix: the SpiceDB adapter keeps its read-your-writes Zookie (the high-water `ZedToken` used for
-`at_least_as_fresh` list reads) **in memory, per service instance**. That guarantees a caller sees
-their own recent writes on the node that made them; a second replica, or a fresh process, has no
-token yet and falls back to `minimize_latency`. A multi-instance deployment would persist or share
-that token (a shared cache, or storing the write's `ZedToken` alongside the resource) so
-read-your-writes holds across instances. The `fully_consistent` single-resource gates are
-unaffected - they never depend on the token.
-
-Where it plugs in: session storage (Valkey), the SpiceDB datastore, persistence, and the adapter's
-Zookie store, all of which are single-instance here. The consistency model of gate 4 is the part
-that needs the most care across regions.
+Where it plugs in: session storage (Valkey), the SpiceDB datastore, and persistence, all of
+which are single-instance here. The consistency model of the SpiceDB gates is the part that needs
+the most care across regions.
 
 ## Production database operations
 

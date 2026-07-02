@@ -23,16 +23,21 @@ info "evidence is bounded: file names and stable check IDs; no tokens or secrets
 
 grep -q 'ghcr.io/authzed/spicedb:v1.53.0' compose.yaml \
   || fail_check HARNESS-PIN-SPICEDB "SpiceDB image must be pinned to ghcr.io/authzed/spicedb:v1.53.0"
-grep -q -- '--datastore-engine=memory' compose.yaml \
-  || fail_check HARNESS-SPICEDB-LOCAL-DATASTORE "local SpiceDB must use an explicit memory datastore until persistence slice"
+grep -q -- '--datastore-engine=postgres' compose.yaml \
+  || fail_check HARNESS-SPICEDB-DATASTORE "local SpiceDB must use the persistent Postgres datastore"
+grep -q 'spicedb-migrate' compose.yaml \
+  || fail_check HARNESS-SPICEDB-DATASTORE "spicedb-migrate one-shot must migrate the Postgres datastore before serve"
 grep -q 'definition user' authorization-service/schema.zed \
   || fail_check HARNESS-SPICEDB-SCHEMA "schema must define user"
 grep -q 'definition store' authorization-service/schema.zed \
   || fail_check HARNESS-SPICEDB-SCHEMA "schema must define store"
 grep -q 'definition cart' authorization-service/schema.zed \
   || fail_check HARNESS-SPICEDB-SCHEMA "schema must define cart"
-grep -q 'definition order' authorization-service/schema.zed \
-  || fail_check HARNESS-SPICEDB-SCHEMA "schema must define order"
+# Orders are intentionally NOT in the SpiceDB schema: order ownership is intrinsic (checked as
+# data in OrderApplicationService), so there is no `definition order`.
+if grep -q 'definition order' authorization-service/schema.zed; then
+  fail_check HARNESS-SPICEDB-SCHEMA "schema must NOT define order (order ownership is intrinsic, not ReBAC)"
+fi
 grep -q 'permission manage = manager' authorization-service/schema.zed \
   || fail_check HARNESS-SPICEDB-MANAGE-PERMISSION "store#manage must derive from store#manager"
 grep -q '^store:main#manager@user:merchant$' authorization-service/seed.relationships \

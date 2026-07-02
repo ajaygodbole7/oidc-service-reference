@@ -75,6 +75,10 @@ audience is `payment-service` and rejects any user (`commerce-api`) token. See
 ## Persistence and authorization
 
 Each service owns a Postgres database and persists domain data through repository interfaces,
-with Spring Data JDBC implementations behind them. Ownership columns in Postgres are business
-data only; they never decide access. Gate 4 always asks SpiceDB. The separation is enforced by
+with Spring Data JDBC implementations behind them. For cart and catalog, gate 4 asks SpiceDB and a
+Postgres ownership column never stands in for that check. Orders are the intentional exception:
+order ownership is intrinsic (server-set `owner_sub`), so order access is an owner-identity check
+in `OrderApplicationService` rather than a SpiceDB relationship (see
+[authorization-model.md](authorization-model.md)); the owner column is consulted only there, for
+the caller's own resources, never to gate a cart or catalog resource. The separation is enforced by
 `scripts/verify-architecture.sh` and was re-proved live after the persistence layer was added.

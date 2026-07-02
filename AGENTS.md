@@ -30,16 +30,21 @@ frontend shell, test harness), then add domain services + resource authorization
   server-side, gateway injects it (phantom token). **No per-hop token exchange, no
   resolve-time `resource` param** — reuse `oidc-reference`'s token model.
 - **Least privilege = scopes/roles in the JWT (coarse) + SpiceDB ReBAC (fine).**
-- **ReBAC = SpiceDB** behind an `AuthorizationClient` adapter; **fail-closed** always.
-  Point gates (single-resource read/cancel) use per-request `Check`; **list gates use
-  `LookupResources`** (ask SpiceDB which ids the subject may see, then page those ids in the
-  domain store — never a `WHERE owner_id` filter). **Consistency strategy (revised 2026-07-01,
-  supersedes the original "`fully_consistent` everywhere"):** reads request a `ReadConsistency`
-  the SpiceDB adapter maps — security-critical point/mutation gates stay `fully_consistent`;
-  list/read-your-writes paths use a Zookie (`at_least_as_fresh` against the adapter's high-water
-  ZedToken from its most recent write), falling back to `minimize_latency` before any write.
-  SpiceDB runs on a **persistent Postgres datastore** (`spicedb_db`), so relationships survive
-  restarts (no reseed).
+- **ReBAC = SpiceDB** behind an `AuthorizationClient` adapter; **per-request `Check`,
+  fail-closed**, `fully_consistent` (so relationship revocation is immediate). SpiceDB runs on a
+  **persistent Postgres datastore** (`spicedb_db`, migrated by a one-shot `spicedb-migrate`
+  service), so relationships survive restarts (no reseed).
+  **Intrinsic ownership is NOT a SpiceDB relationship (decided 2026-07-01).** Reserve SpiceDB for
+  genuinely relational, sparse grants: cart ownership (dynamically provisioned) and store
+  management (catalog writes). Order access is authorized by the `orders:read`/`orders:write`
+  scope plus an owner-identity check (`order.owner_sub == token subject`) evaluated in
+  `OrderApplicationService` — orders are deliberately absent from the SpiceDB schema. Rationale:
+  ownership is intrinsic to the resource, so materializing a per-order owner tuple would duplicate
+  the `owner_sub` column and, at millions of orders, mean millions of duplicated tuples plus
+  checkout dual-writes. This supersedes the brief LookupResources/Zookie experiment (reverted). The
+  "no `WHERE owner_id` shortcut" rule is refined: no owner predicate may decide access to a
+  *targeted* resource outside `ResourceAuthorizer`; an identity-scoped self-list (`owner_sub =
+  authenticated subject`, subject from the validated token) is scoped retrieval, not authorization.
 - **S2S = client-credentials + structured command** (order→payment), separate
   `payment-service` audience. Payment authorizes the *caller* and trusts `userSub` as data;
   RFC 8693 token exchange is the documented future upgrade for cryptographic user provenance.

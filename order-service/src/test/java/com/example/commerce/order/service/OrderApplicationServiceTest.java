@@ -20,7 +20,6 @@ import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
 import com.example.commerce.security.InMemoryAuthorizationClient;
 import com.example.commerce.security.Permission;
-import com.example.commerce.security.ReadConsistency;
 import com.example.commerce.security.Relationship;
 import com.example.commerce.security.ResourceAuthorizer;
 import com.example.commerce.security.ResourceRef;
@@ -45,9 +44,7 @@ class OrderApplicationServiceTest {
 
   private static final ResourceRef ALICE_CART = new ResourceRef("cart", "alice-cart");
   private static final ResourceRef ALICE_ORDER = new ResourceRef("order", "alice-order");
-  private static final ResourceRef GENERATED_ORDER = new ResourceRef("order", "generated-order");
   private static final Permission READ = new Permission("read");
-  private static final Permission CANCEL = new Permission("cancel");
   private static final Instant NOW = Instant.parse("2026-06-20T00:00:00Z");
 
   @Test
@@ -93,8 +90,9 @@ class OrderApplicationServiceTest {
     assertThat(paymentClient.idempotencyWasClaimedBeforePayment()).isTrue();
     assertThat(authorizationClient.requests())
         .containsExactly(new CheckRequest("user:alice", "cart:alice-cart", "read"));
-    assertThat(authorizationClient.relationshipWrites())
-        .containsExactly(new Relationship(GENERATED_ORDER, "owner", SubjectRef.user("alice")));
+    // Order ownership is intrinsic (server-set owner_sub); checkout writes NO order SpiceDB
+    // relationship. The only SpiceDB call is the cart read gate above.
+    assertThat(authorizationClient.relationshipWrites()).isEmpty();
   }
 
   @Test
@@ -171,10 +169,9 @@ class OrderApplicationServiceTest {
 
     assertThat(replay.order().id()).isEqualTo(first.order().id());
     assertThat(paymentClient.commands()).hasSize(1);
-    assertThat(authorizationClient.relationshipWrites())
-        .containsExactly(
-            new Relationship(GENERATED_ORDER, "owner", SubjectRef.user("alice")),
-            new Relationship(GENERATED_ORDER, "owner", SubjectRef.user("alice")));
+    // Ownership is intrinsic; neither the initial checkout nor the replay writes a SpiceDB
+    // relationship.
+    assertThat(authorizationClient.relationshipWrites()).isEmpty();
   }
 
   @Test
@@ -203,9 +200,8 @@ class OrderApplicationServiceTest {
     assertThat(paymentClient.commands())
         .extracting(PaymentAuthorizationCommand::orderId)
         .containsExactly(reservedOrderId);
-    assertThat(authorizationClient.relationshipWrites())
-        .containsExactly(new Relationship(
-            new ResourceRef("order", "reserved-order"), "owner", SubjectRef.user("alice")));
+    // Recover-forward completes the reserved order without writing any SpiceDB relationship.
+    assertThat(authorizationClient.relationshipWrites()).isEmpty();
   }
 
   @Test
@@ -247,15 +243,11 @@ class OrderApplicationServiceTest {
   }
 
   @Test
-  void list_orders_returns_owned_orders_via_lookup_resources_not_per_row_checks() {
-    // Gate 4 (list form): SpiceDB LookupResources returns the ids alice OWNS; bob's order is never
-    // considered. No per-row Check is issued — the whole allowed set comes from ONE lookup on the
-    // `owned` permission, pinned at READ_YOUR_WRITES so a just-placed order is visible immediately.
-    RecordingAuthorizationClient authorizationClient = recordingClient(
-        new InMemoryAuthorizationClient()
-            .grant(new Relationship(ALICE_ORDER, "owner", SubjectRef.user("alice")))
-            .grant(new Relationship(
-                new ResourceRef("order", "bob-order"), "owner", SubjectRef.user("bob"))));
+  void list_orders_returns_only_the_callers_own_orders() {
+    // Gate 4 (list form): order ownership is intrinsic (server-set owner_sub). The history list is
+    // the caller's own rows, selected by owner_sub == the authenticated subject. bob's order is never
+    // considered, and the list makes NO SpiceDB call at all.
+    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(
         aliceOrder(),
         Order.confirmed(
@@ -271,53 +263,24 @@ class OrderApplicationServiceTest {
         .extracting(result -> result.order().id())
         .containsExactly(new OrderId("alice-order"));
     assertThat(page.nextCursor()).isNull();
-    // The list path is a single owned-lookup at READ_YOUR_WRITES, not a per-row Check fan-out.
+    // The list consults no SpiceDB: ownership is a data attribute, not a relationship.
     assertThat(authorizationClient.requests()).isEmpty();
-    assertThat(authorizationClient.lookups())
-        .containsExactly(
-            new LookupRequest("user:alice", "order", "owned", ReadConsistency.READ_YOUR_WRITES));
   }
 
   @Test
-  void list_orders_is_current_user_history_not_support_readable_orders() {
-    // A support agent can READ alice's order (read = owner + support), but the history list uses the
-    // owner-only `owned` permission, so support's own history does not enumerate orders they merely
-    // support. This preserves "my history is my orders", not "everything I can read".
-    RecordingAuthorizationClient authorizationClient = recordingClient(
-        new InMemoryAuthorizationClient()
-            .grant(new Relationship(ALICE_ORDER, "owner", SubjectRef.user("alice")))
-            .grant(new Relationship(ALICE_ORDER, "support", SubjectRef.user("support"))));
-    RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
-    OrderApplicationService service = service(
-        orderRepository, cartLookup(), authorizationClient, new RecordingPaymentClient());
-
-    Page<OrderResult> page = service.listOrders(principal("support", "orders:read"), 10, null);
-
-    assertThat(page.items()).isEmpty();
-    assertThat(page.nextCursor()).isNull();
-    assertThat(authorizationClient.lookups())
-        .containsExactly(
-            new LookupRequest("user:support", "order", "owned", ReadConsistency.READ_YOUR_WRITES));
-  }
-
-  @Test
-  void checkout_spicedb_failure_before_postgres_persist_does_not_commit_order() {
-    // Proves fix for the orphaned-order bug: ensureOrderOwner (SpiceDB) now runs BEFORE
-    // persistAndLink (Postgres). A SpiceDB outage after payment must not leave a committed,
-    // unreachable order row.
+  void checkout_denies_and_does_not_persist_when_cart_gate_spicedb_unavailable() {
+    // The cart read gate is still SpiceDB (cart ownership is dynamically provisioned). If SpiceDB is
+    // unavailable when that check runs, checkout denies and no order row is committed.
     RecordingAuthorizationClient failingSpiceDb = new RecordingAuthorizationClient(
         new AuthorizationClient() {
-          private final InMemoryAuthorizationClient delegate =
-              new InMemoryAuthorizationClient().grant(SubjectRef.user("alice"), ALICE_CART, READ);
-
           @Override
           public AuthorizationDecision check(SubjectRef s, ResourceRef r, Permission p) {
-            return delegate.check(s, r, p);
+            throw new AuthorizationUnavailableException("SpiceDB down");
           }
 
           @Override
           public void writeRelationship(Relationship r) {
-            throw new AuthorizationUnavailableException("SpiceDB down");
+            // Not reached: checkout no longer writes an order relationship.
           }
         });
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of());
@@ -335,15 +298,11 @@ class OrderApplicationServiceTest {
   }
 
   @Test
-  void list_orders_keyset_paginates_allowed_ids_in_recency_order() {
-    // Three owned orders, pageSize=2 → the two newest ids DESC plus a cursor; the second page
-    // returns the oldest with a null cursor. The domain owns the id-DESC recency order; the cursor
-    // only ever keys on an allowed id (the whole set is allowed), so no denied id can be encoded.
-    RecordingAuthorizationClient authorizationClient = recordingClient(
-        new InMemoryAuthorizationClient()
-            .grant(new Relationship(new ResourceRef("order", "alice-03"), "owner", SubjectRef.user("alice")))
-            .grant(new Relationship(new ResourceRef("order", "alice-02"), "owner", SubjectRef.user("alice")))
-            .grant(new Relationship(new ResourceRef("order", "alice-01"), "owner", SubjectRef.user("alice"))));
+  void list_orders_keyset_paginates_by_id_desc() {
+    // Three orders owned by alice, pageSize=2 → the two newest ids DESC plus a cursor keyed on the
+    // last returned id; the second page returns the oldest with a null cursor. The domain owns the
+    // id-DESC recency order.
+    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(
         aliceOrderWithId("alice-03"), aliceOrderWithId("alice-02"), aliceOrderWithId("alice-01")));
     OrderApplicationService service = service(
@@ -365,42 +324,14 @@ class OrderApplicationServiceTest {
   }
 
   @Test
-  void list_orders_omits_postgres_rows_that_spicedb_does_not_own() {
-    // An orphaned Postgres row (a persisted order with no SpiceDB owner grant) is never returned:
-    // LookupResources omits its id, so it is not in the by-ids page. SpiceDB is the authority, not
-    // the orders table — there is no WHERE owner_sub shortcut.
-    RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(
-        aliceOrder(),
-        Order.confirmed(
-            new OrderId("alice-orphaned-order"),
-            "alice",
-            new CartId("alice-cart"),
-            List.of(new OrderLine(new ProductId("starter-mug"), 1, Money.usd("12.50"))),
-            Money.usd("12.50"),
-            "auth-orphaned",
-            NOW)));
-    RecordingAuthorizationClient authorizationClient = recordingClient(
-        new InMemoryAuthorizationClient()
-            .grant(new Relationship(ALICE_ORDER, "owner", SubjectRef.user("alice"))));
-    OrderApplicationService service = service(
-        orderRepository,
-        cartLookup(),
-        authorizationClient,
-        new RecordingPaymentClient());
-
-    Page<OrderResult> page = service.listOrders(principal("alice", "orders:read"), 10, null);
-
-    assertThat(page.items())
-        .extracting(result -> result.order().id())
-        .containsExactly(new OrderId("alice-order"));
-  }
-
-  @Test
-  void list_orders_is_empty_when_subject_owns_no_orders() {
-    // No owner grants → LookupResources returns nothing → empty page, null cursor, no DB by-ids call
-    // returns rows. (The orphaned Postgres row for alice is never surfaced without a SpiceDB grant.)
+  void list_orders_is_empty_when_caller_owns_none() {
+    // The only stored order is bob's; alice owns nothing → empty page, null cursor. No SpiceDB call.
     RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
-    RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
+    RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(
+        Order.confirmed(
+            new OrderId("bob-order"), "bob", new CartId("bob-cart"),
+            List.of(new OrderLine(new ProductId("starter-mug"), 1, Money.usd("12.50"))),
+            Money.usd("12.50"), "auth-bob-order", NOW)));
     OrderApplicationService service = service(
         orderRepository, cartLookup(), authorizationClient, new RecordingPaymentClient());
 
@@ -408,65 +339,42 @@ class OrderApplicationServiceTest {
 
     assertThat(page.items()).isEmpty();
     assertThat(page.nextCursor()).isNull();
+    assertThat(authorizationClient.requests()).isEmpty();
   }
 
   @Test
-  void list_orders_fails_closed_when_spicedb_unavailable() {
-    // LookupResources is the gate: if SpiceDB is unavailable, listing denies rather than falling back
-    // to an unauthenticated database scan.
-    AuthorizationClient unavailable = new AuthorizationClient() {
-      @Override
-      public AuthorizationDecision check(SubjectRef s, ResourceRef r, Permission p) {
-        throw new AuthorizationUnavailableException("SpiceDB unavailable");
-      }
-
-      @Override
-      public List<String> lookupResources(
-          SubjectRef s, String resourceType, Permission p, ReadConsistency c) {
-        throw new AuthorizationUnavailableException("SpiceDB unavailable");
-      }
-    };
+  void get_order_allows_the_owner() {
+    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
     OrderApplicationService service = service(
-        orderRepository, cartLookup(), unavailable, new RecordingPaymentClient());
+        orderRepository, cartLookup(), authorizationClient, new RecordingPaymentClient());
 
-    assertThatThrownBy(() -> service.listOrders(principal("alice", "orders:read"), 10, null))
-        .isInstanceOf(AuthorizationDeniedException.class)
-        .hasMessageContaining("unavailable");
-  }
-
-  @Test
-  void support_can_read_when_spicedb_grants_read_but_cannot_cancel_without_cancel_relationship() {
-    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient()
-        .grant(SubjectRef.user("support"), ALICE_ORDER, READ));
-    RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
-    OrderApplicationService service = service(
-        orderRepository,
-        cartLookup(),
-        authorizationClient,
-        new RecordingPaymentClient());
-
-    OrderResult read = service.getOrder(principal("support", "orders:read"), new OrderId("alice-order"));
+    OrderResult read = service.getOrder(principal("alice", "orders:read"), new OrderId("alice-order"));
 
     assertThat(read.order().id()).isEqualTo(new OrderId("alice-order"));
-    assertThatThrownBy(() -> service.cancelOrder(principal("support", "orders:write"), new OrderId("alice-order")))
-        .isInstanceOf(AuthorizationDeniedException.class)
-        .hasMessageContaining("resource authorization denied");
-    assertThat(orderRepository.findById(new OrderId("alice-order")).orElseThrow().status())
-        .isEqualTo(OrderStatus.CONFIRMED);
-    assertThat(authorizationClient.requests())
-        .containsExactly(
-            new CheckRequest("user:support", "order:alice-order", "read"),
-            new CheckRequest("user:support", "order:alice-order", "cancel"));
   }
 
   @Test
-  void owner_cancel_requires_write_scope_and_order_cancel_relationship() {
+  void get_order_hides_non_owned_order_as_not_found() {
+    // A non-owner gets 404 (OrderNotFoundException), never a distinct 403, so order ids cannot be
+    // enumerated. Ownership is an intrinsic data attribute, not a SpiceDB denial.
+    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
+    RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
+    OrderApplicationService service = service(
+        orderRepository, cartLookup(), authorizationClient, new RecordingPaymentClient());
+
+    assertThatThrownBy(() ->
+            service.getOrder(principal("mallory", "orders:read"), new OrderId("alice-order")))
+        .isInstanceOf(OrderNotFoundException.class);
+  }
+
+  @Test
+  void cancel_order_allows_the_owner() {
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
     OrderApplicationService service = service(
         orderRepository,
         cartLookup(),
-        authorizationClientWithAliceOrderReadCancel(),
+        recordingClient(new InMemoryAuthorizationClient()),
         new RecordingPaymentClient());
 
     OrderResult result = service.cancelOrder(principal("alice", "orders:write"), new OrderId("alice-order"));
@@ -474,6 +382,22 @@ class OrderApplicationServiceTest {
     assertThat(result.order().status()).isEqualTo(OrderStatus.CANCELLED);
     assertThat(orderRepository.findById(new OrderId("alice-order")).orElseThrow().status())
         .isEqualTo(OrderStatus.CANCELLED);
+  }
+
+  @Test
+  void cancel_order_hides_non_owned_order_as_not_found() {
+    RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
+    OrderApplicationService service = service(
+        orderRepository,
+        cartLookup(),
+        recordingClient(new InMemoryAuthorizationClient()),
+        new RecordingPaymentClient());
+
+    assertThatThrownBy(() ->
+            service.cancelOrder(principal("mallory", "orders:write"), new OrderId("alice-order")))
+        .isInstanceOf(OrderNotFoundException.class);
+    assertThat(orderRepository.findById(new OrderId("alice-order")).orElseThrow().status())
+        .isEqualTo(OrderStatus.CONFIRMED);
   }
 
   private static OrderApplicationService service(
@@ -547,12 +471,6 @@ class OrderApplicationServiceTest {
         .grant(SubjectRef.user("alice"), ALICE_ORDER, READ));
   }
 
-  private static RecordingAuthorizationClient authorizationClientWithAliceOrderReadCancel() {
-    return recordingClient(new InMemoryAuthorizationClient()
-        .grant(SubjectRef.user("alice"), ALICE_ORDER, READ)
-        .grant(SubjectRef.user("alice"), ALICE_ORDER, CANCEL));
-  }
-
   private static RecordingAuthorizationClient recordingClient(AuthorizationClient delegate) {
     return new RecordingAuthorizationClient(delegate);
   }
@@ -560,15 +478,10 @@ class OrderApplicationServiceTest {
   private record CheckRequest(String subject, String resource, String permission) {
   }
 
-  private record LookupRequest(
-      String subject, String resourceType, String permission, ReadConsistency consistency) {
-  }
-
   private static final class RecordingAuthorizationClient implements AuthorizationClient {
 
     private final AuthorizationClient delegate;
     private final List<CheckRequest> requests = Collections.synchronizedList(new ArrayList<>());
-    private final List<LookupRequest> lookups = Collections.synchronizedList(new ArrayList<>());
     private final List<Relationship> relationshipWrites = Collections.synchronizedList(new ArrayList<>());
 
     private RecordingAuthorizationClient(AuthorizationClient delegate) {
@@ -579,13 +492,6 @@ class OrderApplicationServiceTest {
     public AuthorizationDecision check(SubjectRef subject, ResourceRef resource, Permission permission) {
       requests.add(new CheckRequest(subject.toString(), resource.toString(), permission.value()));
       return delegate.check(subject, resource, permission);
-    }
-
-    @Override
-    public List<String> lookupResources(
-        SubjectRef subject, String resourceType, Permission permission, ReadConsistency consistency) {
-      lookups.add(new LookupRequest(subject.toString(), resourceType, permission.value(), consistency));
-      return delegate.lookupResources(subject, resourceType, permission, consistency);
     }
 
     @Override
@@ -601,10 +507,6 @@ class OrderApplicationServiceTest {
 
     List<CheckRequest> requests() {
       return List.copyOf(requests);
-    }
-
-    List<LookupRequest> lookups() {
-      return List.copyOf(lookups);
     }
 
     List<Relationship> relationshipWrites() {
@@ -710,10 +612,9 @@ class OrderApplicationServiceTest {
     }
 
     @Override
-    public List<Order> findPageByIdsDesc(
-        java.util.Collection<String> allowedIds, @Nullable String afterId, int limit) {
+    public List<Order> findPageByOwnerSub(String ownerSub, @Nullable String afterId, int limit) {
       return orders.values().stream()
-          .filter(order -> allowedIds.contains(order.id().value()))
+          .filter(order -> order.ownerSub().equals(ownerSub))
           .filter(order -> afterId == null || order.id().value().compareTo(afterId) < 0)
           .sorted((left, right) -> right.id().value().compareTo(left.id().value()))
           .limit(limit)

@@ -56,8 +56,8 @@ Lead with the business app:
 2. **Cart** - signed-in user adds/removes items and sees only their own cart.
 3. **Checkout** - user checks out; order-service calls payment-service;
    idempotency prevents duplicate orders.
-4. **Order history** - user sees their orders; support can view but not cancel;
-   owner can cancel eligible orders.
+4. **Order history** - user sees their own orders; owner can read and cancel eligible orders
+   (non-owner access is 404). Order access is authorized by scope + intrinsic ownership, not SpiceDB.
 5. **Merchant catalog management** - merchant manages products as a normal admin
    workflow.
 
@@ -126,9 +126,10 @@ separate service-to-service gate.
    - Service application code asks `ResourceAuthorizer`; `ResourceAuthorizer` uses the
      `AuthorizationClient` port backed by SpiceDB, for example:
      `cart:alice-cart#write@user:alice`,
-     `order:alice-order#read@user:support`,
      `store:main#manage@user:merchant`.
    - Checks are per request, fail closed, and `fully_consistent`.
+   - Orders are the exception: ownership is intrinsic, so order access is an owner-identity check
+     in `OrderApplicationService`, not a SpiceDB relationship (see the SpiceDB schema note).
 
 5. **Payment service-to-service gate**
    - Payment Service validates `aud=payment-service`,
@@ -605,13 +606,14 @@ definition cart {
   permission write = owner
 }
 
-definition order {
-  relation owner: user
-  relation support: user
-  permission read = owner + support
-  permission cancel = owner
-}
 ```
+
+> Note (decided 2026-07-01, see root AGENTS.md): orders are NOT modeled in SpiceDB. Order
+> ownership is intrinsic (server-set `owner_sub`), so order read/cancel is an owner-identity check
+> and history is identity-scoped, both in `OrderApplicationService` - not a per-order relationship
+> (which would duplicate `owner_sub` and, at millions of orders, mean millions of tuples). The
+> earlier `order` definition (`owner`/`support`, `read = owner + support`, `cancel = owner`) and
+> its seed relationships were removed. SpiceDB here governs cart ownership and store management.
 
 Seed relationships:
 
@@ -620,10 +622,6 @@ store:main#manager@user:merchant
 
 cart:alice-cart#owner@user:alice
 cart:bob-cart#owner@user:bob
-
-order:alice-order#owner@user:alice
-order:alice-order#support@user:support
-order:bob-order#owner@user:bob
 ```
 
 Use `fully_consistent` checks for the relationship-revocation demo and document
@@ -850,10 +848,11 @@ Rules:
   - payment authorization through Payment Service
 - read requires:
   - `orders:read`
-  - SpiceDB `order:{orderId}#read@user:{sub}`
+  - owner-identity check: `order.owner_sub == {sub}` (intrinsic ownership, not SpiceDB); a
+    non-owner read is 404. History list is identity-scoped to `{sub}`.
 - cancel requires:
   - `orders:write`
-  - SpiceDB `order:{orderId}#cancel@user:{sub}`
+  - owner-identity check: `order.owner_sub == {sub}`; a non-owner cancel is 404
 
 Domain invariants:
 
