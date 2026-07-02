@@ -11,18 +11,10 @@ import com.example.commerce.catalog.domain.ProductName;
 import com.example.commerce.catalog.domain.ProductRepository;
 import com.example.commerce.catalog.domain.Sku;
 import com.example.commerce.catalog.domain.StoreId;
-import com.example.commerce.security.AuthorizationClient;
-import com.example.commerce.security.AuthorizationDecision;
 import com.example.commerce.security.AuthorizationDeniedException;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.InMemoryAuthorizationClient;
-import com.example.commerce.security.Permission;
-import com.example.commerce.security.Relationship;
-import com.example.commerce.security.ResourceAuthorizer;
-import com.example.commerce.security.ResourceRef;
 import com.example.commerce.security.ScopeAuthorizer;
-import com.example.commerce.security.SubjectRef;
 import com.example.commerce.web.pagination.CursorPaginator;
 import com.example.commerce.web.pagination.Page;
 import java.util.ArrayList;
@@ -37,39 +29,33 @@ import org.junit.jupiter.api.Test;
 
 class CatalogApplicationServiceTest {
 
-  private static final ResourceRef MAIN_STORE = new ResourceRef("store", "main");
-  private static final Permission MANAGE = new Permission("manage");
   private static final String MUG_ID = "6801HWW000000";
   private static final String BAG_ID = "6801HWW00YGJ3";
 
   @Test
   void lists_products_without_principal_or_authorization_checks() {
-    RecordingAuthorizationClient authorizationClient = recordingClient(managerGrant());
-    CatalogApplicationService service = service(repository(), authorizationClient);
+    CatalogApplicationService service = service(repository());
 
     Page<Product> page = service.listProducts(null, null);
 
     assertThat(page.items()).extracting(product -> product.id().value())
         .containsExactly(MUG_ID, BAG_ID);
     assertThat(page.nextCursor()).isNull();
-    assertThat(authorizationClient.requests()).isEmpty();
   }
 
   @Test
   void gets_product_detail_without_principal_or_authorization_checks() {
-    RecordingAuthorizationClient authorizationClient = recordingClient(managerGrant());
-    CatalogApplicationService service = service(repository(), authorizationClient);
+    CatalogApplicationService service = service(repository());
 
     Product product = service.getProduct(new ProductId(MUG_ID));
 
     assertThat(product.name().value()).isEqualTo("Starter Mug");
-    assertThat(authorizationClient.requests()).isEmpty();
   }
 
   @Test
   void list_clamps_limit_above_max_and_over_fetches_by_one() {
     RecordingProductRepository repository = repository();
-    CatalogApplicationService service = service(repository, recordingClient(managerGrant()));
+    CatalogApplicationService service = service(repository);
 
     service.listProducts(1000, null);
 
@@ -80,7 +66,7 @@ class CatalogApplicationServiceTest {
   @Test
   void list_null_limit_falls_back_to_default_page_size() {
     RecordingProductRepository repository = repository();
-    CatalogApplicationService service = service(repository, recordingClient(managerGrant()));
+    CatalogApplicationService service = service(repository);
 
     service.listProducts(null, null);
 
@@ -90,7 +76,7 @@ class CatalogApplicationServiceTest {
 
   @Test
   void list_first_page_returns_next_cursor_when_more_rows_remain() {
-    CatalogApplicationService service = service(repositoryOf(seed(5)), recordingClient(managerGrant()));
+    CatalogApplicationService service = service(repositoryOf(seed(5)));
 
     Page<Product> page = service.listProducts(2, null);
 
@@ -102,7 +88,7 @@ class CatalogApplicationServiceTest {
   @Test
   void list_following_cursor_returns_next_keyset_window() {
     RecordingProductRepository repository = repositoryOf(seed(5));
-    CatalogApplicationService service = service(repository, recordingClient(managerGrant()));
+    CatalogApplicationService service = service(repository);
 
     Page<Product> page = service.listProducts(2, CursorPaginator.encodeCursor("id-1"));
 
@@ -114,7 +100,7 @@ class CatalogApplicationServiceTest {
   @Test
   void list_malformed_cursor_decodes_to_first_page() {
     RecordingProductRepository repository = repositoryOf(seed(5));
-    CatalogApplicationService service = service(repository, recordingClient(managerGrant()));
+    CatalogApplicationService service = service(repository);
 
     Page<Product> page = service.listProducts(2, "!!!not-base64!!!");
 
@@ -125,7 +111,7 @@ class CatalogApplicationServiceTest {
 
   @Test
   void list_last_page_has_null_next_cursor() {
-    CatalogApplicationService service = service(repositoryOf(seed(5)), recordingClient(managerGrant()));
+    CatalogApplicationService service = service(repositoryOf(seed(5)));
 
     Page<Product> page = service.listProducts(2, CursorPaginator.encodeCursor("id-2"));
 
@@ -136,7 +122,7 @@ class CatalogApplicationServiceTest {
 
   @Test
   void list_empty_repository_yields_empty_page_with_null_cursor() {
-    CatalogApplicationService service = service(repositoryOf(List.of()), recordingClient(managerGrant()));
+    CatalogApplicationService service = service(repositoryOf(List.of()));
 
     Page<Product> page = service.listProducts(10, null);
 
@@ -146,7 +132,7 @@ class CatalogApplicationServiceTest {
 
   @Test
   void get_unknown_product_throws_product_not_found() {
-    CatalogApplicationService service = service(repository(), recordingClient(managerGrant()));
+    CatalogApplicationService service = service(repository());
 
     assertThatThrownBy(() -> service.getProduct(new ProductId("does-not-exist")))
         .isInstanceOf(ProductNotFoundException.class)
@@ -154,74 +140,64 @@ class CatalogApplicationServiceTest {
   }
 
   @Test
-  void create_product_requires_catalog_write_scope_before_resource_check() {
+  void create_product_without_catalog_write_scope_is_denied_at_scope_gate() {
     RecordingProductRepository repository = repository();
-    RecordingAuthorizationClient authorizationClient = recordingClient(managerGrant());
-    CatalogApplicationService service = service(repository, authorizationClient);
+    CatalogApplicationService service = service(repository);
 
     assertThatThrownBy(() -> service.createProduct(principal("merchant"), createCommand()))
         .isInstanceOf(AuthorizationDeniedException.class)
         .hasMessageContaining("missing required scope catalog:write");
 
-    assertThat(authorizationClient.requests()).isEmpty();
     assertThat(repository.saveCount()).isZero();
   }
 
   @Test
-  void create_product_requires_store_manage_relationship_before_save() {
+  void create_product_with_catalog_write_scope_saves_and_returns_scope_trace() {
     RecordingProductRepository repository = repository();
-    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
-    CatalogApplicationService service = service(repository, authorizationClient);
-
-    assertThatThrownBy(() -> service.createProduct(principal("merchant", "catalog:write"), createCommand()))
-        .isInstanceOf(AuthorizationDeniedException.class)
-        .hasMessageContaining("resource authorization denied");
-
-    assertThat(authorizationClient.requests())
-        .containsExactly(new CheckRequest("user:merchant", "store:main", "manage"));
-    assertThat(repository.saveCount()).isZero();
-  }
-
-  @Test
-  void create_product_saves_after_scope_and_store_manage_pass() {
-    RecordingProductRepository repository = repository();
-    RecordingAuthorizationClient authorizationClient = recordingClient(managerGrant());
-    CatalogApplicationService service = service(repository, authorizationClient);
+    CatalogApplicationService service = service(repository);
 
     CatalogResult result = service.createProduct(principal("merchant", "catalog:write"), createCommand());
 
     assertThat(result.product().id()).isEqualTo(new ProductId("new-sku"));
-    assertThat(result.traces()).extracting(DecisionTrace::gate).containsExactly("scope", "resource");
-    assertThat(authorizationClient.requests())
-        .containsExactly(new CheckRequest("user:merchant", "store:main", "manage"));
+    assertThat(result.trace().gate()).isEqualTo("scope");
+    assertThat(result.trace().allowed()).isTrue();
     assertThat(repository.saveCount()).isEqualTo(1);
     assertThat(repository.findById(new ProductId("new-sku"))).isPresent();
   }
 
   @Test
-  void update_product_requires_store_manage_relationship_before_save() {
+  void update_product_without_catalog_write_scope_is_denied_at_scope_gate() {
     RecordingProductRepository repository = repository();
-    RecordingAuthorizationClient authorizationClient = recordingClient(new InMemoryAuthorizationClient());
-    CatalogApplicationService service = service(repository, authorizationClient);
+    CatalogApplicationService service = service(repository);
 
     assertThatThrownBy(() -> service.updateProduct(
-            principal("merchant", "catalog:write"),
+            principal("merchant"),
             new ProductId(MUG_ID),
             updateCommand()))
         .isInstanceOf(AuthorizationDeniedException.class)
-        .hasMessageContaining("resource authorization denied");
+        .hasMessageContaining("missing required scope catalog:write");
 
-    assertThat(authorizationClient.requests())
-        .containsExactly(new CheckRequest("user:merchant", "store:main", "manage"));
     assertThat(repository.saveCount()).isZero();
   }
 
-  private static CatalogApplicationService service(
-      ProductRepository repository, AuthorizationClient authorizationClient) {
+  @Test
+  void update_product_with_catalog_write_scope_saves_and_returns_scope_trace() {
+    RecordingProductRepository repository = repository();
+    CatalogApplicationService service = service(repository);
+
+    CatalogResult result = service.updateProduct(
+        principal("merchant", "catalog:write"), new ProductId(MUG_ID), updateCommand());
+
+    assertThat(result.product().name().value()).isEqualTo("Updated Mug");
+    assertThat(result.trace().gate()).isEqualTo("scope");
+    assertThat(result.trace().allowed()).isTrue();
+    assertThat(repository.saveCount()).isEqualTo(1);
+  }
+
+  private static CatalogApplicationService service(ProductRepository repository) {
     return new CatalogApplicationService(
         repository,
         new ScopeAuthorizer(),
-        new ResourceAuthorizer(authorizationClient),
         new CursorPaginator(20, 100));
   }
 
@@ -280,47 +256,6 @@ class CatalogApplicationServiceTest {
 
   private static CommercePrincipal principal(String subject, String... scopes) {
     return new CommercePrincipal(subject, Set.of(scopes), "fingerprint-" + subject);
-  }
-
-  private static InMemoryAuthorizationClient managerGrant() {
-    return new InMemoryAuthorizationClient().grant(SubjectRef.user("merchant"), MAIN_STORE, MANAGE);
-  }
-
-  private static RecordingAuthorizationClient recordingClient(AuthorizationClient delegate) {
-    return new RecordingAuthorizationClient(delegate);
-  }
-
-  private record CheckRequest(String subject, String resource, String permission) {
-  }
-
-  private static final class RecordingAuthorizationClient implements AuthorizationClient {
-
-    private final AuthorizationClient delegate;
-    private final List<CheckRequest> requests = new ArrayList<>();
-
-    private RecordingAuthorizationClient(AuthorizationClient delegate) {
-      this.delegate = delegate;
-    }
-
-    @Override
-    public AuthorizationDecision check(SubjectRef subject, ResourceRef resource, Permission permission) {
-      requests.add(new CheckRequest(subject.toString(), resource.toString(), permission.value()));
-      return delegate.check(subject, resource, permission);
-    }
-
-    @Override
-    public void writeRelationship(Relationship relationship) {
-      delegate.writeRelationship(relationship);
-    }
-
-    @Override
-    public void deleteRelationship(Relationship relationship) {
-      delegate.deleteRelationship(relationship);
-    }
-
-    List<CheckRequest> requests() {
-      return List.copyOf(requests);
-    }
   }
 
   private static final class RecordingProductRepository implements ProductRepository {

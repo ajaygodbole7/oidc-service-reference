@@ -5,9 +5,6 @@ import com.example.commerce.catalog.domain.ProductId;
 import com.example.commerce.catalog.domain.ProductRepository;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.Permission;
-import com.example.commerce.security.ResourceAuthorizer;
-import com.example.commerce.security.ResourceRef;
 import com.example.commerce.security.ScopeAuthorizer;
 import com.example.commerce.web.pagination.CursorPaginator;
 import com.example.commerce.web.pagination.Page;
@@ -17,22 +14,17 @@ import org.jspecify.annotations.Nullable;
 public final class CatalogApplicationService {
 
   private static final String CATALOG_WRITE = "catalog:write";
-  private static final Permission MANAGE = new Permission("manage");
-  private static final ResourceRef MAIN_STORE = new ResourceRef("store", "main");
 
   private final ProductRepository repository;
   private final ScopeAuthorizer scopeAuthorizer;
-  private final ResourceAuthorizer resourceAuthorizer;
   private final CursorPaginator paginator;
 
   public CatalogApplicationService(
       ProductRepository repository,
       ScopeAuthorizer scopeAuthorizer,
-      ResourceAuthorizer resourceAuthorizer,
       CursorPaginator paginator) {
     this.repository = repository;
     this.scopeAuthorizer = scopeAuthorizer;
-    this.resourceAuthorizer = resourceAuthorizer;
     this.paginator = paginator;
   }
 
@@ -55,7 +47,7 @@ public final class CatalogApplicationService {
   }
 
   public CatalogResult createProduct(CommercePrincipal principal, CreateProductCommand command) {
-    List<DecisionTrace> traces = requireMerchantManage(principal);
+    DecisionTrace trace = requireCatalogWrite(principal);
     Product product = new Product(
         command.productId(),
         command.sku(),
@@ -64,21 +56,19 @@ public final class CatalogApplicationService {
         command.inventoryStatus(),
         command.storeId());
     repository.save(product);
-    return new CatalogResult(product, traces);
+    return new CatalogResult(product, trace);
   }
 
   public CatalogResult updateProduct(
       CommercePrincipal principal, ProductId productId, UpdateProductCommand command) {
     Product current = getProduct(productId);
-    List<DecisionTrace> traces = requireMerchantManage(principal);
+    DecisionTrace trace = requireCatalogWrite(principal);
     Product updated = current.update(command.name(), command.price(), command.inventoryStatus());
     repository.save(updated);
-    return new CatalogResult(updated, traces);
+    return new CatalogResult(updated, trace);
   }
 
-  private List<DecisionTrace> requireMerchantManage(CommercePrincipal principal) {
-    DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, CATALOG_WRITE);
-    DecisionTrace resourceTrace = resourceAuthorizer.requireAllowed(principal, MAIN_STORE, MANAGE);
-    return List.of(scopeTrace, resourceTrace);
+  private DecisionTrace requireCatalogWrite(CommercePrincipal principal) {
+    return scopeAuthorizer.requireScope(principal, CATALOG_WRITE);
   }
 }

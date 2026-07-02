@@ -1,4 +1,0 @@
-# SpiceDB governs only store management here (the one genuinely relational case). Cart and order
-# ownership is intrinsic (checked as data in the application services), so no cart/order tuples
-# are seeded.
-store:main#manager@user:merchant

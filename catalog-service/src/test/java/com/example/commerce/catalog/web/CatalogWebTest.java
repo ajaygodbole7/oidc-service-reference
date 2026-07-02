@@ -17,10 +17,7 @@ import com.example.commerce.catalog.domain.ProductRepository;
 import com.example.commerce.catalog.domain.Sku;
 import com.example.commerce.catalog.domain.StoreId;
 import com.example.commerce.catalog.service.CatalogApplicationService;
-import com.example.commerce.security.AuthorizationDecision;
 import com.example.commerce.security.CommercePrincipal;
-import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.ResourceAuthorizer;
 import com.example.commerce.security.ScopeAuthorizer;
 import com.example.commerce.web.error.CommerceErrorProperties;
 import com.example.commerce.web.error.GlobalExceptionHandler;
@@ -47,8 +44,6 @@ class CatalogWebTest {
   private final CatalogApplicationService service = new CatalogApplicationService(
       repository,
       new ScopeAuthorizer(),
-      new ResourceAuthorizer((subject, resource, permission) -> AuthorizationDecision.allow(
-          DecisionTrace.resource(true, subject, resource, permission, "relationship_found"))),
       new CursorPaginator(20, 100));
   private final MockMvc mockMvc = MockMvcBuilders
       .standaloneSetup(new CatalogController(service, () -> "minted-product"))

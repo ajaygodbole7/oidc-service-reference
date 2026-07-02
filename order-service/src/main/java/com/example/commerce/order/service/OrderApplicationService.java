@@ -7,10 +7,7 @@ import com.example.commerce.order.domain.OrderRepository;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
 import com.example.commerce.security.AuthorizationDeniedException;
-import com.example.commerce.security.Permission;
-import com.example.commerce.security.ResourceRef;
 import com.example.commerce.security.ScopeAuthorizer;
-import com.example.commerce.security.SubjectRef;
 import com.example.commerce.web.pagination.CursorPaginator;
 import com.example.commerce.web.pagination.Page;
 import com.example.commerce.web.tsid.TsidGenerator;
@@ -24,12 +21,11 @@ public final class OrderApplicationService {
 
   private static final String ORDERS_READ = "orders:read";
   private static final String ORDERS_WRITE = "orders:write";
-  // Trace labels for the order owner-identity decision (gate 4 for orders is an ownership attribute
-  // check, not a SpiceDB relationship: ownership is intrinsic to the order, so it is not materialized
-  // in SpiceDB). Order-service has no SpiceDB dependency: checkout resolves the caller's own cart by
-  // subject, so there is no cart resource relationship to check either.
-  private static final Permission ORDER_READ = new Permission("read");
-  private static final Permission ORDER_CANCEL = new Permission("cancel");
+  // Trace labels for the order owner-identity decision: gate 4 for orders is an intrinsic-ownership
+  // attribute check against the authenticated subject, not a relationship lookup. Checkout resolves
+  // the caller's own cart by subject, so there is no cart resource relationship to check either.
+  private static final String ORDER_READ = "read";
+  private static final String ORDER_CANCEL = "cancel";
 
   private final OrderRepository orderRepository;
   private final CartLookup cartLookup;
@@ -182,8 +178,8 @@ public final class OrderApplicationService {
     return new OrderResult(order, List.of(scopeTrace, ownerTrace));
   }
 
-  private static ResourceRef orderResource(OrderId orderId) {
-    return new ResourceRef("order", orderId.value());
+  private static String orderResource(OrderId orderId) {
+    return "order:" + orderId.value();
   }
 
   private IdempotencyRecord existingClaim(
@@ -197,21 +193,20 @@ public final class OrderApplicationService {
   }
 
   // Gate 4 for orders: ownership is intrinsic to the order (server-set owner_sub), so access is an
-  // identity check against the authenticated subject, not a SpiceDB relationship. A non-owner is
+  // identity check against the authenticated subject, not a relationship lookup. A non-owner is
   // reported as not found so order ids cannot be enumerated by non-owners.
-  private DecisionTrace requireOwner(CommercePrincipal principal, Order order, Permission permission) {
-    SubjectRef subject = SubjectRef.user(principal.subject());
-    ResourceRef resource = orderResource(order.id());
+  private DecisionTrace requireOwner(CommercePrincipal principal, Order order, String permission) {
+    String subject = "user:" + principal.subject();
+    String resource = orderResource(order.id());
     if (!order.ownerSub().equals(principal.subject())) {
       throw new OrderNotFoundException("order not found: " + order.id().value());
     }
-    return DecisionTrace.resource(true, subject, resource, permission, "owner_match");
+    return DecisionTrace.owner(true, subject, resource, permission, "owner_match");
   }
 
   // Bounded evidence for the history list: an owner-scoped read of the caller's own orders.
   private static DecisionTrace ownerScopedListTrace(CommercePrincipal principal) {
-    return DecisionTrace.resource(
-        true, SubjectRef.user(principal.subject()), new ResourceRef("order", "*"),
-        ORDER_READ, "owner_scoped_list");
+    return DecisionTrace.owner(
+        true, "user:" + principal.subject(), "order:*", ORDER_READ, "owner_scoped_list");
   }
 }

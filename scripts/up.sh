@@ -30,9 +30,8 @@ GATEWAY_CLIENT_SECRET="$DEV_GATEWAY_SECRET" CSRF_SIGNING_KEY="$DEV_CSRF_KEY" \
   sh "$SCRIPT_DIR/render-apisix-config.sh"
 
 info "starting compose stack"
-SPICEDB_PRESHARED_KEY="${SPICEDB_PRESHARED_KEY:-LOCAL_DEV_SPICEDB_PRESHARED_KEY__CHANGE_BEFORE_DEPLOY}" \
-  CSRF_SIGNING_KEY="$DEV_CSRF_KEY" docker compose up -d --build \
-  keycloak valkey spicedb postgres auth-service cart-service catalog-service payment-service order-service apisix
+CSRF_SIGNING_KEY="$DEV_CSRF_KEY" docker compose up -d --build \
+  keycloak valkey postgres auth-service cart-service catalog-service payment-service order-service apisix
 
 info "refreshing APISIX after service convergence"
 docker compose restart apisix >/dev/null

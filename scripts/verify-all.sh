@@ -35,8 +35,6 @@ check_file HARNESS-SCAFFOLD-FRONTEND frontend/package.json "frontend shell scaff
 check_file HARNESS-COMMERCE-SECURITY-COMMON-PRESENT commerce-security-common/pom.xml \
   "commerce-security-common scaffold exists"
 check_file HARNESS-CART-SERVICE-PRESENT cart-service/pom.xml "cart-service scaffold exists"
-check_file HARNESS-SPICEDB-SCHEMA authorization-service/schema.zed "SpiceDB schema exists"
-check_file HARNESS-SPICEDB-SEED authorization-service/seed.relationships "SpiceDB seed relationships exist"
 
 grep -q 'quay.io/keycloak/keycloak:26.6.3' compose.yaml \
   || fail_check HARNESS-PIN-KEYCLOAK "Keycloak image must be pinned to 26.6.3"
@@ -77,7 +75,6 @@ check_absent_in HARNESS-NO-NPM-RANGES '"[~^*]' \
 sh scripts/verify-architecture.sh
 sh scripts/verify-commerce-security-common.sh
 sh scripts/verify-commerce-web-starter.sh
-sh scripts/verify-spicedb-static.sh
 SMOKE_SKIP_DISCOVERY=1 sh authorization-server/tests/smoke.sh
 sh scripts/verify-cart-service.sh
 sh scripts/verify-catalog-service.sh
@@ -91,13 +88,13 @@ if command -v docker >/dev/null 2>&1; then
   if docker compose ps >/tmp/oidc-service-reference-compose-ps.out 2>/dev/null; then
     info "service health summary from docker compose ps"
     sed -n '1,18p' /tmp/oidc-service-reference-compose-ps.out
-    for service in keycloak valkey spicedb postgres auth-service cart-service catalog-service payment-service order-service apisix; do
+    for service in keycloak valkey postgres auth-service cart-service catalog-service payment-service order-service apisix; do
       grep -E "oidc-service-reference-${service}-1[[:space:]].*healthy" \
         /tmp/oidc-service-reference-compose-ps.out >/dev/null 2>&1 \
         || { pending HARNESS-SERVICE-HEALTH "$service unavailable or not healthy"; service_health_pending=1; }
     done
     if [ "${service_health_pending:-0}" = "0" ]; then
-      pass HARNESS-SERVICE-HEALTH "Keycloak, Valkey, SpiceDB, Postgres, Auth Service, domain services, and APISIX are healthy"
+      pass HARNESS-SERVICE-HEALTH "Keycloak, Valkey, Postgres, Auth Service, domain services, and APISIX are healthy"
       missing_db=""
       for db in catalog_db cart_db order_db payment_db; do
         if ! docker compose exec -T postgres psql \
@@ -131,7 +128,7 @@ fi
 
 pending SEC-NO-BROWSER-TOKENS "requires live auth flow through APISIX and frontend"
 pending SEC-NON-COMMERCE-AUD "run sh tests/security/verify-cart-security-live.sh SEC-NON-COMMERCE-AUD for the local auth-service audience fixture"
-pending SEC-CATALOG-ANONYMOUS-READ-ONLY "run sh tests/security/verify-catalog-security-live.sh SEC-CATALOG-ANONYMOUS-READ-ONLY after catalog-service exists; anonymous GET list/detail must pass, anonymous POST/PATCH must deny, merchant writes must require catalog:write plus store:main#manage"
+pending SEC-CATALOG-ANONYMOUS-READ-ONLY "run sh tests/security/verify-catalog-security-live.sh SEC-CATALOG-ANONYMOUS-READ-ONLY after catalog-service exists; anonymous GET list/detail must pass, anonymous POST/PATCH must deny, merchant writes must require the catalog:write scope (conferred by IdP group membership)"
 pending SEC-SCOPE-WITHOUT-RELATIONSHIP "run sh tests/security/verify-cart-security-live.sh SEC-SCOPE-WITHOUT-RELATIONSHIP for the live cross-user cart request"
 pending SEC-RELATIONSHIP-WITHOUT-SCOPE "run sh tests/security/verify-cart-security-live.sh SEC-RELATIONSHIP-WITHOUT-SCOPE for the local missing-scope fixture"
 pending SEC-OWNERSHIP-PROVISIONED-FOR-CALLER "run sh tests/security/verify-cart-security-live.sh SEC-OWNERSHIP-PROVISIONED-FOR-CALLER for dynamic cart ownership provisioning"
@@ -145,9 +142,5 @@ pending SEC-PAYMENT-WRONG-CLIENT "run sh tests/security/verify-order-payment-sec
 pending SEC-PAYMENT-REJECTS-USER-TOKEN "run sh tests/security/verify-order-payment-security-live.sh SEC-PAYMENT-REJECTS-USER-TOKEN for the payment audience proof"
 pending SEC-CHECKOUT-IDEMPOTENT-REPLAY "run sh tests/security/verify-order-payment-security-live.sh SEC-CHECKOUT-IDEMPOTENT-REPLAY for checkout replay"
 pending SEC-CHECKOUT-IDEMPOTENCY-COLLISION "run sh tests/security/verify-order-payment-security-live.sh SEC-CHECKOUT-IDEMPOTENCY-COLLISION for checkout collision"
-pending SEC-SPICEDB-UNAVAILABLE "run sh tests/security/verify-cart-security-live.sh SEC-SPICEDB-UNAVAILABLE for the local SpiceDB outage proof"
-pending SEC-RELATIONSHIP-REMOVAL-IMMEDIATE "run sh tests/security/verify-cart-security-live.sh SEC-RELATIONSHIP-REMOVAL-IMMEDIATE for the local relationship removal fixture"
-pending HARNESS-CART-SPICEDB-LIVE "run CART_SPICEDB_LIVE=1 sh scripts/verify-cart-service.sh or sh scripts/verify-cart-spicedb-live.sh for the real cart SpiceDB argument proof"
-pending HARNESS-SPICEDB-LIVE "run scripts/verify-spicedb-live.sh for schema load, seed apply, and real adapter contract"
 
 success "local harness verifier completed with explicit pending checks"

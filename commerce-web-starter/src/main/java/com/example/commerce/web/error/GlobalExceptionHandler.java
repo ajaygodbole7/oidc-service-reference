@@ -1,7 +1,6 @@
 package com.example.commerce.web.error;
 
 import com.example.commerce.security.AuthorizationDeniedException;
-import com.example.commerce.security.AuthorizationUnavailableException;
 import com.example.commerce.security.InvalidTokenException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,8 +24,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * The single, auto-configured RFC 9457 advice for every commerce service. Maps the shared
  * {@link ApiException} hierarchy and the security exceptions to {@link ProblemDetail}, with the
  * {@code errorCode}/{@code traceId}/{@code timestamp} extensions, and centralizes logging by status
- * family. Sensitive security internals are NEVER echoed: token internals and the SpiceDB decision
- * trace are logged server-side at WARN, while only the already-safe denial reason
+ * family. Sensitive security internals are NEVER echoed: token internals and the decision trace are
+ * logged server-side at WARN, while only the already-safe denial reason
  * ({@link AuthorizationDeniedException#getMessage()}) reaches the body.
  *
  * <p>Services delete their copied {@code RestExceptionHandler} and extend the base exceptions
@@ -82,7 +81,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   @ExceptionHandler(AuthorizationDeniedException.class)
   public ResponseEntity<ProblemDetail> authorizationDenied(AuthorizationDeniedException exception) {
     // The message is the safe denial reason (e.g. "missing required scope cart:read"); the sensitive
-    // SpiceDB decision trace is the separate .trace() field, logged server-side and never echoed.
+    // decision trace is the separate .trace() field, logged server-side and never echoed.
     LOG.warn(
         "authorization denied [trace={}]: {} (decision={})",
         currentTraceId(),
@@ -90,14 +89,6 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         exception.trace(),
         exception);
     return scrubbed(HttpStatus.FORBIDDEN, "Forbidden", "authorization-denied", exception.getMessage());
-  }
-
-  @ExceptionHandler(AuthorizationUnavailableException.class)
-  public ResponseEntity<ProblemDetail> authorizationUnavailable(AuthorizationUnavailableException exception) {
-    LOG.error(
-        "authorization authority unavailable [trace={}]: {}", currentTraceId(), exception.getMessage(), exception);
-    return scrubbed(
-        HttpStatus.SERVICE_UNAVAILABLE, "Service unavailable", "authorization-unavailable", "authorization unavailable");
   }
 
   @ExceptionHandler(InvalidTokenException.class)

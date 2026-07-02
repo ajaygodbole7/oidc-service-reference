@@ -6,10 +6,7 @@ import com.example.commerce.cart.domain.CartRepository;
 import com.example.commerce.cart.domain.ProductId;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.Permission;
-import com.example.commerce.security.ResourceRef;
 import com.example.commerce.security.ScopeAuthorizer;
-import com.example.commerce.security.SubjectRef;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -19,11 +16,11 @@ public final class CartApplicationService {
 
   private static final String CART_READ = "cart:read";
   private static final String CART_WRITE = "cart:write";
-  // Trace labels for the cart owner-identity decision (gate 4 for carts is an ownership attribute
-  // check, not a SpiceDB relationship: ownership is intrinsic to the cart, so it is not materialized
-  // in SpiceDB — mirrors order-service).
-  private static final Permission READ = new Permission("read");
-  private static final Permission WRITE = new Permission("write");
+  // Trace labels for the cart owner-identity decision: gate 4 for carts is an intrinsic-ownership
+  // attribute check against the authenticated subject, not a relationship lookup — mirrors
+  // order-service.
+  private static final String READ = "read";
+  private static final String WRITE = "write";
 
   private final CartRepository repository;
   private final ScopeAuthorizer scopeAuthorizer;
@@ -96,9 +93,9 @@ public final class CartApplicationService {
   }
 
   // Gate 4 for carts: ownership is intrinsic to the cart (server-set owner_sub), so access is an
-  // identity check against the authenticated subject, not a SpiceDB relationship. A non-owner is
+  // identity check against the authenticated subject, not a relationship lookup. A non-owner is
   // reported as not found so cart ids cannot be enumerated by non-owners.
-  private DecisionTrace requireOwner(CommercePrincipal principal, Cart cart, Permission permission) {
+  private DecisionTrace requireOwner(CommercePrincipal principal, Cart cart, String permission) {
     if (!cart.ownerSub().equals(principal.subject())) {
       throw new CartNotFoundException("cart not found: " + cart.id().value());
     }
@@ -106,11 +103,11 @@ public final class CartApplicationService {
   }
 
   private static DecisionTrace ownerMatchTrace(
-      CommercePrincipal principal, Cart cart, Permission permission) {
-    return DecisionTrace.resource(
+      CommercePrincipal principal, Cart cart, String permission) {
+    return DecisionTrace.owner(
         true,
-        SubjectRef.user(principal.subject()),
-        new ResourceRef("cart", cart.id().value()),
+        "user:" + principal.subject(),
+        "cart:" + cart.id().value(),
         permission,
         "owner_match");
   }

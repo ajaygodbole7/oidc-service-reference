@@ -24,19 +24,15 @@ public record DecisionTrace(
         "token_fingerprint", tokenFingerprint));
   }
 
-  public static DecisionTrace resource(
-      boolean allowed, SubjectRef subject, ResourceRef resource, Permission permission, String reason) {
+  /**
+   * Bounded evidence for an intrinsic-ownership decision (cart/order): access is an identity check
+   * against the authenticated subject, not a relationship lookup. Values are plain identifiers only.
+   */
+  public static DecisionTrace owner(
+      boolean allowed, String subject, String resource, String permission, String reason) {
     return new DecisionTrace("resource", allowed, reason, Map.of(
-        "subject", subject.toString(),
-        "resource", resource.toString(),
-        "permission", permission.value()));
-  }
-
-  public static DecisionTrace relationship(
-      boolean allowed, Relationship relationship, String reason) {
-    return new DecisionTrace("resource_provisioning", allowed, reason, Map.of(
-        "subject", relationship.subject().toString(),
-        "resource", relationship.resource().toString(),
-        "relation", relationship.relation()));
+        "subject", subject,
+        "resource", resource,
+        "permission", permission));
   }
 }

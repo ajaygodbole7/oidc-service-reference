@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.commerce.security.AuthorizationDeniedException;
-import com.example.commerce.security.AuthorizationUnavailableException;
 import com.example.commerce.security.DecisionTrace;
 import com.example.commerce.security.InvalidTokenException;
 import java.util.Map;
@@ -116,15 +115,6 @@ class GlobalExceptionHandlerTest {
         .andExpect(content().string(Matchers.not(Matchers.containsString("exp claim"))));
   }
 
-  @Test
-  void authorizationUnavailable_503_scrubbed() throws Exception {
-    mvc.perform(get("/boom/authz-unavailable"))
-        .andExpect(status().isServiceUnavailable())
-        .andExpect(jsonPath("$.status").value(503))
-        .andExpect(jsonPath("$.detail").value("authorization unavailable"))
-        .andExpect(content().string(Matchers.not(Matchers.containsString("10.0.0.5:50051"))));
-  }
-
   // ---- runtime guards: fixed body, never echo the exception message
 
   @Test
@@ -214,11 +204,6 @@ class GlobalExceptionHandlerTest {
     @GetMapping("/boom/invalid-token")
     String invalidToken() {
       throw new InvalidTokenException("exp claim rejected for token eyJhbGci.payload.sig");
-    }
-
-    @GetMapping("/boom/authz-unavailable")
-    String authzUnavailable() {
-      throw new AuthorizationUnavailableException("spicedb unreachable at 10.0.0.5:50051");
     }
 
     @GetMapping("/boom/illegal-argument")
