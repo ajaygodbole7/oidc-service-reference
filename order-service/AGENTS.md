@@ -4,8 +4,10 @@ Root AGENTS.md owns the shared invariants, build method, and hard rules. This fi
 only what is specific to order-service; it does not restate them.
 
 ## What this is
-Order Service owns checkout, order read, and order cancel workflows. It exercises the
-four-gate ladder for browser-facing order APIs and calls Payment Service through a port.
+Order Service owns checkout, order read, and order cancel workflows. It validates the JWT (gate 2)
+and checks the `orders:*` scope (gate 3) for browser-facing order APIs, authorizes ownership as
+intrinsic data (gate 4 = owner-identity check), and calls Payment Service through a port. Order
+uses **no SpiceDB at all**: orders are absent from the SpiceDB schema.
 
 ## Build & test (this module)
 ```sh
@@ -23,9 +25,10 @@ root reactor or install that module before running this module standalone.
   non-owner read/cancel is reported as 404 so ids cannot be enumerated.
 - Order history is identity-scoped: `findPageByOwnerSub(token subject, ...)`, keyset-paged. The
   subject is from the validated token, so this is a scoped self-read, not an owner-id shortcut.
-- Checkout resolves the current user's cart server-side (never a client cart id) and DOES call the
-  SpiceDB cart read gate (`ResourceAuthorizer.requireAllowed(cart#read)`) before payment - that is
-  the only SpiceDB call in order-service, and it fails closed if SpiceDB is unavailable.
+- Checkout resolves the current user's cart server-side (never a client cart id). The by-subject
+  lookup is itself the cart authorization - the caller can only reach their own cart - so there is
+  no SpiceDB cart read gate. Cart ownership is intrinsic (checked in cart-service by owner-identity);
+  order-service makes no SpiceDB call.
 - Idempotency is claimed before `PaymentClient` is called. Same key and same request returns
   the same order; same key and different request fails before payment.
 - Payment is a port from this module's perspective. The real S2S token gate belongs to
@@ -42,7 +45,8 @@ root reactor or install that module before running this module standalone.
 - Order persistence is Postgres-backed in this slice. Checkout idempotency uses a unique
   `(subject, idempotency_key)` claim row, then links the committed order in the
   `OrderCheckoutPersistence` transaction.
-- `CartLookup` remains a local fixture/port in order-service; cart ownership is still
-  enforced by the explicit SpiceDB cart read gate before payment.
+- `CartLookup` remains a local fixture/port in order-service; the caller's cart is resolved by
+  subject, which is the cart authorization (no SpiceDB call from order-service).
 - Order access is authorized as data (owner-identity), not through SpiceDB. Do not reintroduce
-  `order#...` relationships: ownership is intrinsic and would duplicate `owner_sub` at scale.
+  `order#...` (or `cart#...`) relationships: ownership is intrinsic and would duplicate `owner_sub`
+  at scale.

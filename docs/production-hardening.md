@@ -60,8 +60,8 @@ command data, not as cryptographic user provenance.
 
 RFC 8693 token exchange lets a service exchange the inbound token for a narrower one scoped to a
 specific downstream resource or audience. It is deferred because the single broad audience plus
-per-request SpiceDB checks already enforce least privilege at the resource gate, and exchange
-adds a token-minting round trip on the hot path. The case where it matters most here is
+the per-request resource gate (SpiceDB for catalog, owner-identity for cart and order) already
+enforce least privilege, and exchange adds a token-minting round trip on the hot path. The case where it matters most here is
 checkout: an exchanged token would let Payment verify the user cryptographically instead of
 reading `userSub` from the command.
 
@@ -107,20 +107,21 @@ A multi-region deployment replicates the stack across regions and has to answer 
 state, the SpiceDB datastore, and the per-service Postgres databases live, and how a request in
 one region reads a relationship written in another. It is deferred because the reference uses a
 single Valkey session store, one SpiceDB on a single Postgres-backed datastore, and local
-Postgres, and the `fully_consistent` SpiceDB reads the cart and catalog gates rely on have a
-different cost and meaning once the datastore spans regions (a Zookie/bounded-staleness read model
-is the usual answer there).
+Postgres, and the `fully_consistent` SpiceDB reads the catalog store-management gate relies on
+have a different cost and meaning once the datastore spans regions (a Zookie/bounded-staleness
+read model is the usual answer there).
 
 Where it plugs in: session storage (Valkey), the SpiceDB datastore, and persistence, all of
-which are single-instance here. The consistency model of the SpiceDB gates is the part that needs
-the most care across regions.
+which are single-instance here. The consistency model of the SpiceDB store-management gate is the
+part that needs the most care across regions.
 
 ## Production database operations
 
 Today each service has its own local Postgres database (`catalog_db`, `cart_db`, `order_db`,
 `payment_db`) on a single Compose container, with per-service Flyway migrations applied at
-startup. Ownership columns are stored as business data only and never substitute for the gate-4
-SpiceDB check.
+startup. The catalog resource gate is a SpiceDB check that no Postgres column stands in for; cart
+and order `owner_sub` columns are the intrinsic-ownership fact the application service checks
+directly, never a `WHERE owner_id = ?` shortcut for a targeted resource.
 
 A real deployment adds high availability (primary plus replicas, failover), backups and
 point-in-time recovery, a connection pool sized for load, and a migration process that runs as a
@@ -142,11 +143,11 @@ not last-writer-wins: cart, order, and payment carry an optimistic-lock version 
 resource ids are TSIDs (`HypersistenceTsidGenerator`), generated server-side, which is also built.
 What a deployment still adds on top is automatic retry on the optimistic failure: `cancelOrder`
 surfaces the lock conflict to the caller as a `409` without retrying, by design, so the caller
-decides whether to re-read and re-apply. Separately, the SpiceDB owner relationship for a new cart
-or order is written just before the row is persisted; on a concurrent create-on-first-add race the
-request recovers by re-resolving to the winning row, but the owner tuple for the discarded id is
-left behind. It is harmless (no aggregate references it), and a production deployment adds a
-periodic relationship-reconciliation job to remove tuples with no backing row.
+decides whether to re-read and re-apply. The create-on-first-add path is simpler now that cart
+ownership is intrinsic: the cart id and `owner_sub` are set server-side and persisted, with no
+SpiceDB relationship write, so a concurrent create-on-first-add race just recovers by re-resolving
+to the winning row by subject and discards the loser. There is no owner tuple to orphan and no
+relationship-reconciliation job to add.
 
 ## Observability / SIEM
 
@@ -190,10 +191,11 @@ scopes and audiences differently from Keycloak, so a deployment on Cognito is a 
 config change, not a code change. Where it plugs in: the JWT validator chain and realm-equivalent
 configuration; no service code branches on the provider brand.
 
-OpenFGA as an alternative authorization-service adapter: every service reaches gate 4 through
-`ResourceAuthorizer`, which depends on the `AuthorizationClient` port; the SpiceDB SDK lives only
-in the adapter that implements that port, and no controller or domain object calls it directly.
-Swapping SpiceDB for OpenFGA (another Zanzibar-style relationship store) is therefore a second
-implementation of the same `AuthorizationClient` interface, with an equivalent schema and seed.
+OpenFGA as an alternative authorization-service adapter: the relational resource gate (catalog
+store management) reaches SpiceDB through `ResourceAuthorizer`, which depends on the
+`AuthorizationClient` port; the SpiceDB SDK lives only in the adapter that implements that port,
+and no controller or domain object calls it directly. Swapping SpiceDB for OpenFGA (another
+Zanzibar-style relationship store) is therefore a second implementation of the same
+`AuthorizationClient` interface, with an equivalent schema and seed.
 Where it plugs in: a new adapter behind the existing port; `ResourceAuthorizer` and the gate-4
 checks are unchanged.

@@ -1,7 +1,7 @@
 # Architecture
 
 oidc-service-reference is a commerce backend with a Backend-for-Frontend (BFF) front door and a
-four-gate authorization ladder on every business request. This document covers the components,
+layered authorization ladder on every business request. This document covers the components,
 the request path, and the trust boundaries. The ladder is detailed in
 [authorization-model.md](authorization-model.md); the token rules in
 [token-model.md](token-model.md).
@@ -15,8 +15,8 @@ the request path, and the trust boundaries. The ladder is detailed in
 | Auth Service | Confidential OIDC client. Owns `/auth/*`, the OAuth round trip, sessions, `/internal/resolve`. | auth-service:8081 |
 | Keycloak | Authorization server. Issues user and service tokens. | :8080 |
 | Valkey | BFF session store and short-TTL security-trace store. | valkey:6379 |
-| Cart / Catalog / Order / Payment | Domain services. Each runs the four-gate ladder. | :8083 / :8084 / :8086 / :8085 |
-| SpiceDB | Relationship-based authorization (gate 4). Persists relationships to Postgres (`spicedb_db`), migrated by a one-shot `spicedb-migrate` step, so they survive restarts. | :50051 |
+| Cart / Catalog / Order / Payment | Domain services. Each validates the JWT and checks scope; catalog additionally runs the SpiceDB resource gate, while cart and order authorize ownership as data. | :8083 / :8084 / :8086 / :8085 |
+| SpiceDB | Relationship-based authorization (gate 4), used only for store management (catalog writes). Persists relationships to Postgres (`spicedb_db`), migrated by a one-shot `spicedb-migrate` step, so they survive restarts. | :50051 |
 | Postgres | Per-service persistence (`cart_db`, `catalog_db`, `order_db`, `payment_db`) plus SpiceDB's own datastore (`spicedb_db`). | postgres:5432 |
 
 Keycloak, Valkey, Postgres, and APISIX are swappable vendors; application code never branches on
@@ -46,13 +46,15 @@ A browser request to a protected endpoint:
    `POST /internal/resolve` with the session id, gets back the access token, strips any
    client-supplied identity or `Authorization` headers, injects the real bearer, and validates
    the signed double-submit CSRF token on unsafe methods.
-3. The request reaches the domain service, which runs gates 2 to 4 (JWT, scope, SpiceDB) before
-   business logic.
+3. The request reaches the domain service, which validates the JWT (gate 2) and checks scope
+   (gate 3), then runs the resource gate (gate 4) before business logic. For catalog writes gate 4
+   is a SpiceDB `store:main#manage` check; for cart and order it is an owner-identity check against
+   the resource's `owner_sub`.
 4. The service reads or writes Postgres and returns. No token travels back to the browser.
 
 Anonymous catalog reads (`GET /api/catalog/products`) skip `bff-session`: they carry no bearer
-and the service treats them as anonymous. Every write, and every cart and order route, runs the
-full ladder.
+and the service treats them as anonymous. Every write, and every cart and order route, runs JWT
+validation, the scope gate, and the resource gate.
 
 ## Trust boundaries
 
@@ -75,10 +77,13 @@ audience is `payment-service` and rejects any user (`commerce-api`) token. See
 ## Persistence and authorization
 
 Each service owns a Postgres database and persists domain data through repository interfaces,
-with Spring Data JDBC implementations behind them. For cart and catalog, gate 4 asks SpiceDB and a
-Postgres ownership column never stands in for that check. Orders are the intentional exception:
-order ownership is intrinsic (server-set `owner_sub`), so order access is an owner-identity check
-in `OrderApplicationService` rather than a SpiceDB relationship (see
+with Spring Data JDBC implementations behind them. Gate 4 asks SpiceDB for catalog writes only -
+store management is the one genuinely relational case - and a Postgres ownership column never
+stands in for that check. Cart and order are the intentional exception: ownership is intrinsic
+(server-set `owner_sub`), so cart and order access is an owner-identity check in the application
+service rather than a SpiceDB relationship (see
 [authorization-model.md](authorization-model.md)); the owner column is consulted only there, for
-the caller's own resources, never to gate a cart or catalog resource. The separation is enforced by
-`scripts/verify-architecture.sh` and was re-proved live after the persistence layer was added.
+the caller's own resources (as an owner-identity match on a targeted resource, or an
+identity-scoped self-list), never to gate a catalog resource. A non-owner targeting a cart or
+order id gets 404. The separation is enforced by `scripts/verify-architecture.sh` and was re-proved
+live after the persistence layer was added.

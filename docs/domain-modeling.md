@@ -52,18 +52,22 @@ public CartResult addItem(CommercePrincipal principal, AddItemCommand command) {
   scopeAuthorizer.requireScope(principal, CART_WRITE);                       // gate 3
   Cart cart = repository.findByOwnerSub(principal.subject()).orElse(null);
   if (cart == null) {
-    // first add: server-generated id, provision cart:{id}#owner, persist
+    // first add: server-generated id, owner_sub = principal.subject(), persist
   }
-  resourceAuthorizer.requireAllowed(principal, resource(cart.id()), WRITE);  // gate 4
+  requireOwner(principal, cart);                // gate 4: owner-identity, non-owner -> 404
   // apply the change to the domain object, then persist
   repository.save(cart);
   // ...
 }
 ```
 
-The order is deliberate: the cheap scope check before the SpiceDB round trip, and authorization
-before any state change. Checkout adds the server-to-server payment call between authorization
-and persistence.
+Cart ownership is intrinsic, so gate 4 here is an owner-identity check
+(`cart.owner_sub == principal.subject()`), not a SpiceDB call: a cart carries a server-set
+`owner_sub`, and a non-owner is reported as 404. Catalog writes are the one relational case, so
+`CatalogApplicationService` instead calls `resourceAuthorizer.requireAllowed(principal,
+store("main"), MANAGE)` for the SpiceDB `store:main#manage` check. Either way the order is
+deliberate: the cheap scope check first, and authorization before any state change. Checkout adds
+the server-to-server payment call between authorization and persistence.
 
 ## Domain objects enforce invariants
 
@@ -77,8 +81,10 @@ reach past those rules to mutate fields.
 The domain defines a repository interface (for example `OrderRepository`); the persistence layer
 provides a Spring Data JDBC implementation (`PostgresOrderRepository`) using a separate row type
 so the domain stays free of mapping annotations. Swapping the store means a new implementation,
-not a change to the domain or services. Ownership columns are business data; they never decide
-access. Gate 4 does.
+not a change to the domain or services. The gate-4 authority never leaks into a repository query:
+for catalog it is a SpiceDB check, and for cart and order it is an owner-identity comparison the
+application service makes against the resource's `owner_sub`. Repositories never smuggle a
+`WHERE owner_id = ?` in as an authorization shortcut for a targeted resource.
 
 ## Identifiers are server-minted TSIDs
 

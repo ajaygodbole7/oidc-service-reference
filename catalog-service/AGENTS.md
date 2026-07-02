@@ -33,7 +33,13 @@ JAVA_HOME=$HOME/.sdkman/candidates/java/26-amzn mvn -f pom.xml -pl catalog-servi
 ## Security contract / SEC-* cases proven here
 
 - `SEC-CATALOG-ANONYMOUS-READ-ONLY`: anonymous callers can read list/detail and cannot
-  create or update products; merchant writes require `catalog:write` and `store#manage`.
+  create or update products; merchant writes require `catalog:write` and `store#manage`. A
+  `catalog:write` token without the `store:main#manager` relationship is denied (the
+  scope-present / relationship-missing proof), and a merchant with both succeeds.
+- Catalog is the one relational (ReBAC) gate in the system, so it also hosts the relocated
+  relationship cases: `SEC-SPICEDB-UNAVAILABLE` (SpiceDB down -> catalog write fails closed) and
+  `SEC-RELATIONSHIP-REMOVAL-IMMEDIATE` (removing `store:main#manager` denies the next write,
+  `fully_consistent`), plus `SEC-SECURITY-TRACE-EVIDENCE` if wired.
 
 Module tests prove the service-level cases. Live gateway/browser-token checks remain
 orchestrator-owned until the catalog slice is integrated through APISIX.

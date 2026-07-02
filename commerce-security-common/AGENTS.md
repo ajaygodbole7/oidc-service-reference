@@ -9,7 +9,10 @@ narrows the local boundary for the shared security primitives.
 
 - Gate 2: focused JOSE validation into `CommercePrincipal`.
 - Gate 3: explicit `ScopeAuthorizer`.
-- Gate 4: explicit `ResourceAuthorizer` through an `AuthorizationClient` port.
+- Gate 4: explicit `ResourceAuthorizer` through an `AuthorizationClient` port. This is the
+  relational (ReBAC) resource check, used by catalog store management only; cart and order
+  authorize intrinsic ownership in their own application service and do not call SpiceDB. The
+  module provides the primitive; it does not decide which services use it.
 - Bounded `DecisionTrace` evidence for verifier output and service logs.
 
 This module is not a framework and does not own service business policy.

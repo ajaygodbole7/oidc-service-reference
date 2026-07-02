@@ -14,8 +14,12 @@ tokens, never parses JWTs in controllers, and never re-solves ownership checks.
 The copied BFF front-door and the four-gate ladder carry it:
 
 ```text
-gateway session -> service JWT -> scope -> SpiceDB resource
+gateway session -> service JWT -> scope -> fine resource
 ```
+
+The fine resource gate has one decision point (the application service) but the fact it checks
+lives in the home that fits: a SpiceDB relationship for the one genuinely relational case (catalog
+store management), and an intrinsic `owner_sub` attribute checked in-service for cart and order.
 
 The repo is the teaching: it proves the OIDC foundation is production-shaped
 enough to disappear beneath a normal business application, with
@@ -62,9 +66,9 @@ Lead with the business app:
    workflow.
 
 Each flow has invisible security: gateway resolves the session, service validates
-the JWT, scope check passes, SpiceDB resource check passes, decision traced.
-Security Trace is harness/internal evidence for those boundaries, not a core
-ecommerce product flow.
+the JWT, scope check passes, the fine resource check passes (SpiceDB `store#manage` for catalog
+writes, an owner-identity check for cart and order), decision traced. Security Trace is
+harness/internal evidence for those boundaries, not a core ecommerce product flow.
 
 ## Architecture
 
@@ -93,7 +97,8 @@ Core platform behavior:
 4. Gateway strips unsafe inbound headers.
 5. Gateway injects the server-side access token.
 6. Domain services validate JWTs, scopes, and resource authorization.
-7. Resource authorization uses SpiceDB behind a Spring adapter.
+7. Resource authorization is relational for catalog store management (SpiceDB behind a Spring
+   adapter) and intrinsic for cart and order (an in-service owner-identity check).
 8. Payment Service accepts only service-to-service calls from Order Service.
 
 ## Authorization Ladder
@@ -123,13 +128,14 @@ separate service-to-service gate.
      `orders:write`.
 
 4. **Fine resource gate**
-   - Service application code asks `ResourceAuthorizer`; `ResourceAuthorizer` uses the
-     `AuthorizationClient` port backed by SpiceDB, for example:
-     `cart:alice-cart#write@user:alice`,
-     `store:main#manage@user:merchant`.
-   - Checks are per request, fail closed, and `fully_consistent`.
-   - Orders are the exception: ownership is intrinsic, so order access is an owner-identity check
-     in `OrderApplicationService`, not a SpiceDB relationship (see the SpiceDB schema note).
+   - The relational case (catalog store management) asks `ResourceAuthorizer`, which uses the
+     `AuthorizationClient` port backed by SpiceDB, for example `store:main#manage@user:merchant`.
+     This check is per request, fails closed, and is `fully_consistent`. It is the only SpiceDB
+     call in the system.
+   - Cart and order are the intrinsic-ownership cases: ownership is a server-set `owner_sub`
+     attribute, so access is an owner-identity check (`resource.owner_sub == token subject`) in the
+     application service, not a SpiceDB relationship (see the SpiceDB schema note). A non-owner
+     targeting a specific cart or order id gets 404.
 
 5. **Payment service-to-service gate**
    - Payment Service validates `aud=payment-service`,
@@ -137,8 +143,10 @@ separate service-to-service gate.
 
 Important distinction:
 
-- OIDC and JWT scopes say the caller may ask for an action class.
-- SpiceDB says the caller may act on this exact resource.
+- OIDC and JWT scopes say the caller may ask for an action class (coarse capability, RBAC).
+- The fine resource check says the caller may act on this exact resource. It is a SpiceDB
+  relationship (ReBAC) for the one relational case, catalog store management; for cart and order
+  it is an owner-identity check against the resource's intrinsic `owner_sub`.
 - Payment S2S token proves the caller service, not direct user consent.
 
 ## Locked Decisions
@@ -150,9 +158,10 @@ Important distinction:
 - **Audience.** One `commerce-api` audience on the user token for all
   user-facing services; separate `payment-service` audience for S2S. No
   per-user-service audience in v1.
-- **Least privilege.** Coarse scopes/roles in the JWT plus fine SpiceDB ReBAC.
-- **ReBAC.** SpiceDB behind an `AuthorizationClient` adapter for v1. SDK calls
-  do not appear in controllers.
+- **Least privilege.** Coarse scopes/roles in the JWT plus a fine resource check: SpiceDB ReBAC
+  where access is relational (catalog store management), intrinsic owner-identity for cart and order.
+- **ReBAC.** SpiceDB behind an `AuthorizationClient` adapter for v1, used only for catalog store
+  management. SDK calls do not appear in controllers.
 - **S2S.** Client credentials plus structured command for
   `order-service -> payment-service`.
 - **Payment limitation.** Payment authorizes the caller service and trusts
@@ -579,13 +588,14 @@ public interface AuthorizationClient {
 }
 ```
 
-Ownership rule: application services call `ResourceAuthorizer`; `ResourceAuthorizer`
-depends on the `AuthorizationClient` port; the SpiceDB adapter implements that port in
-infrastructure/client code. Application services, controllers, and domain objects never
-inject or call `AuthorizationClient` directly. Relationship writes use SpiceDB TOUCH
-semantics through `AuthorizationClient.writeRelationship(...)`, so retries are
-idempotent; deletes exist for revocation verification and future lifecycle flows, not as
-a cart-deletion feature.
+Ownership rule: the catalog application service calls `ResourceAuthorizer` for the store-management
+gate; `ResourceAuthorizer` depends on the `AuthorizationClient` port; the SpiceDB adapter implements
+that port in infrastructure/client code. Application services, controllers, and domain objects never
+inject or call `AuthorizationClient` directly. Cart and order do not call SpiceDB - their ownership
+is intrinsic data. The only relationship in the system is `store:main#manager`, seeded once;
+relationship writes use SpiceDB TOUCH semantics through
+`AuthorizationClient.writeRelationship(...)` so seed/retry are idempotent, and deletes exist for the
+store-management revocation demo, not for any cart or order lifecycle.
 
 Do not scatter SpiceDB SDK calls through controllers or domain services.
 
@@ -599,35 +609,28 @@ definition store {
   permission view = manager
   permission manage = manager
 }
-
-definition cart {
-  relation owner: user
-  permission read = owner
-  permission write = owner
-}
-
 ```
 
-> Note (decided 2026-07-01, see root AGENTS.md): orders are NOT modeled in SpiceDB. Order
-> ownership is intrinsic (server-set `owner_sub`), so order read/cancel is an owner-identity check
-> and history is identity-scoped, both in `OrderApplicationService` - not a per-order relationship
-> (which would duplicate `owner_sub` and, at millions of orders, mean millions of tuples). The
-> earlier `order` definition (`owner`/`support`, `read = owner + support`, `cancel = owner`) and
-> its seed relationships were removed. SpiceDB here governs cart ownership and store management.
+> Note (decided 2026-07-01, extended to cart 2026-07-02, see root AGENTS.md): SpiceDB is used in
+> EXACTLY ONE place - catalog store management (`store#manager` -> `manage`), the one genuinely
+> relational access. Neither carts nor orders are modeled in SpiceDB. Cart and order ownership is
+> intrinsic (server-set `owner_sub`, single-holder, immutable, equal to the token subject), so
+> read/modify/cancel is an owner-identity check and order history is identity-scoped, both in the
+> application service - not a per-resource relationship (which would duplicate `owner_sub` and, at
+> scale, mean millions of tuples plus a create-time dual-write). The earlier `cart` definition
+> (`owner`, `read`/`write`) with dynamic provisioning, and the earlier `order` definition, were
+> removed. SpiceDB here governs store management only.
 
 Seed relationships:
 
 ```text
 store:main#manager@user:merchant
-
-cart:alice-cart#owner@user:alice
-cart:bob-cart#owner@user:bob
 ```
 
-Use `fully_consistent` checks for the relationship-revocation demo and document
-the latency cost. Tenant -> store -> cart hierarchy is a documented v2 extension.
-`store#manager` is the relationship seeded in SpiceDB; `store#manage` is the permission
-checked by catalog writes.
+Use a `fully_consistent` check for the store-management gate and the relationship-revocation demo,
+and document the latency cost. Tenant -> store hierarchy is a documented v2 extension.
+`store#manager` is the relationship seeded in SpiceDB; `store#manage` is the permission checked by
+catalog writes. There are no cart or order relationships to seed.
 
 ## Spring Boot Service Structure
 
@@ -700,12 +703,12 @@ Controller/application-service contract:
 - Application services orchestrate the ladder in this order: scope check, resource check,
   domain operation, persistence. Trace/evidence is recorded as each gate runs, including
   denials; domain and persistence success are recorded only after mutation succeeds.
-- Create-on-first-write is the narrow exception to "resource check before domain
-  operation": there is no existing resource for gate 4 to check. The create path is
-  authenticated and scope-gated, resolves only by the current user's subject, generates
-  the resource id server-side, writes the ownership relationship for
-  `principal.subject()`, then persists. Every later access to that resource runs the
-  normal gate-4 `ResourceAuthorizer` check.
+- Create-on-first-write (cart first add) is the narrow exception to "resource check before domain
+  operation": there is no existing resource to check ownership against. The create path is
+  authenticated and scope-gated, resolves only by the current user's subject, generates the
+  resource id server-side, sets `owner_sub` to `principal.subject()`, then persists. Cart ownership
+  is intrinsic, so no SpiceDB relationship is written. Every later access to that resource runs the
+  owner-identity check (`resource.owner_sub == token subject`), and a non-owner gets 404.
 - Domain objects enforce business invariants and do not depend on Spring Security, JWT,
   web, persistence, or SpiceDB SDK types.
 - Repository interfaces stay in the domain; implementations stay in persistence.
@@ -746,10 +749,12 @@ Persistence rules:
 - Postgres unavailable or transaction failure must fail closed: no checkout, payment,
   catalog write, cart mutation, or order mutation is treated as allowed/successful when
   required persistence cannot commit.
-- Postgres ownership columns are business data only; they are not the fine
-  authorization source.
-- SpiceDB remains the resource-authorization authority. Do not replace
-  `ResourceAuthorizer` checks with `WHERE owner_id = ?` shortcuts.
+- For catalog, SpiceDB remains the resource-authorization authority; do not replace the
+  `ResourceAuthorizer` store-management check with a Postgres column.
+- For cart and order, the `owner_sub` column IS the intrinsic-ownership fact, but it is checked
+  only in the application service (owner-identity for a targeted resource, identity-scoped for the
+  self-list). No `WHERE owner_id = ?` predicate may decide access to a targeted resource; a
+  non-owner gets 404.
 
 ## Catalog Service Scope
 
@@ -798,35 +803,34 @@ DELETE /api/cart/items/{itemId}
 
 Rules:
 
-- `GET /api/cart`: resolve the current user's cart id server-side, then still require
-  `cart:read` plus SpiceDB `cart:{resolvedCartId}#read@user:{sub}`. `findByOwner(sub)` or
-  a future `WHERE owner_id = ?` lookup is not a substitute for gate four.
-- `POST /api/cart/items` creates the current user's cart on first add if no cart exists
-  for `principal.subject()`. Creation is gated by authentication and `cart:write`; it
-  does not run gate 4 because the cart does not exist yet. It must generate the cart id
-  server-side, write `cart:{generatedId}#owner@user:{sub}` through
-  `ResourceAuthorizer.writeRelationship(...)`, then persist. Because SpiceDB checks are
-  fully consistent, the written edge is visible to the next request's gate-4 check.
-- The create path is reachable only through current-user by-sub resolution. Any endpoint
-  or request shape containing a client-supplied `cartId` always goes through normal gate
-  4 and cannot provision ownership.
-- If the relationship write fails, creation fails closed and no cart is persisted. A
-  write-first/persist-second failure can leave only a harmless orphan relationship
-  pointing at no cart; orphan cleanup is production hardening, not part of this local
-  reference.
+Cart ownership is intrinsic (server-set `owner_sub`, single-holder, immutable, equal to the token
+subject), authorized by scope plus an owner-identity check in the application service. Cart is NOT
+modeled in SpiceDB; there is no relationship write and no dynamic provisioning.
+
+- `GET /api/cart`: resolve the current user's cart by subject, requiring `cart:read`. The by-subject
+  resolution returns only the caller's own cart, so it is inherently owner-scoped.
+- `POST /api/cart/items` creates the current user's cart on first add if no cart exists for
+  `principal.subject()`. Creation is gated by authentication and `cart:write`. It generates the cart
+  id server-side, sets `owner_sub` to `principal.subject()`, then persists. No SpiceDB relationship
+  is written. The client never chooses the id.
+- The create path is reachable only through current-user by-sub resolution. Any endpoint or request
+  shape containing a client-supplied `cartId` goes through the owner-identity check and cannot claim
+  ownership of a cart the caller does not own.
+- On a concurrent create-on-first-add race the request recovers by re-resolving to the winning row
+  by subject; the loser row is discarded. There is no owner tuple to orphan.
 - `GET /api/carts/{cartId}` requires:
   - `cart:read`
-  - SpiceDB `cart:{cartId}#read@user:{sub}`
+  - owner-identity check: `cart.owner_sub == {sub}`; a non-owner read is 404
 - `POST/DELETE` require:
   - `cart:write`
-  - SpiceDB `cart:{cartId}#write@user:{sub}`
+  - owner-identity check: `cart.owner_sub == {sub}`; a non-owner write is 404
 
 Domain invariants:
 
 - quantity must be positive
 - item must exist before removal
 - cart total is computed from items
-- cart owner is immutable after creation
+- cart owner is immutable after creation and equals the authenticated subject
 
 ## Order Service Scope
 
@@ -843,8 +847,8 @@ Rules:
 - checkout requires:
   - `orders:write`
   - idempotency key
-  - current user cart id resolved server-side, followed by SpiceDB
-    `cart:{resolvedCartId}#read@user:{sub}` before checkout
+  - current user cart resolved server-side by subject (the by-subject lookup is the cart
+    authorization; no SpiceDB call, since cart ownership is intrinsic)
   - payment authorization through Payment Service
 - read requires:
   - `orders:read`
@@ -930,11 +934,14 @@ Trace shape:
     "name": "cart-service",
     "audienceCheck": "pass commerce-api",
     "scopeCheck": "pass cart:write",
-    "resourceCheck": "cart:alice-cart#write@user:alice",
+    "resourceCheck": "owner-identity: cart.owner_sub == alice",
     "decision": "allow"
   }
 }
 ```
+
+For a catalog write the `resourceCheck` is instead the SpiceDB relationship check, for example
+`store:main#manage@user:merchant`, since store management is the one relational case.
 
 Access:
 
@@ -986,28 +993,23 @@ Required scenario IDs:
    - Anonymous callers can read catalog list/detail, cannot create or update products, and
      never receive management-only fields.
 
-- **SEC-SCOPE-WITHOUT-RELATIONSHIP — Scope without relationship**
-   - Alice has `cart:read` but requests Bob's cart. JWT and scope pass; SpiceDB
-     denies.
-
-- **SEC-RELATIONSHIP-WITHOUT-SCOPE — Relationship without scope**
-   - Caller owns a resource but token lacks the required scope. Action gate
-     denies.
-
-- **SEC-OWNERSHIP-PROVISIONED-FOR-CALLER — Dynamic ownership provisioning**
-   - A scoped authenticated user with no pre-seeded cart performs first add-to-cart.
-     The service writes `cart:{generatedId}#owner@user:{sub}` for the authenticated
-     subject, not a client-supplied subject, and the next access succeeds through
-     fully consistent gate 4.
+- **SEC-CART-OWNER-ISOLATION — Cart owner isolation**
+   - Alice has `cart:read` but requests Bob's cart id. The owner-identity check fails and the
+     response is 404 (not a distinguishable 403), so cart ids cannot be enumerated. Cart ownership
+     is intrinsic, so this is an in-service owner-identity check, not a SpiceDB relationship.
 
 - **SEC-NO-RESOURCE-HIJACK — No attacker-chosen resource claim**
    - A caller cannot create or claim an existing/attacker-chosen cart id. The create
      path ignores any request/body value that resembles a cart id and uses only a
-     server-generated id; access to another cart id remains denied by gate 4.
+     server-generated id with `owner_sub` set to the caller; access to another cart id remains 404.
 
-- **SEC-PROVISIONING-FAILS-CLOSED — Relationship write failure denies create**
-   - If SpiceDB relationship provisioning fails during first add-to-cart, the request
-     fails and no usable cart is persisted without its ownership relationship.
+> Removed as of the 2026-07-02 intrinsic-ownership decision: `SEC-SCOPE-WITHOUT-RELATIONSHIP`,
+> `SEC-RELATIONSHIP-WITHOUT-SCOPE`, `SEC-OWNERSHIP-PROVISIONED-FOR-CALLER`, and
+> `SEC-PROVISIONING-FAILS-CLOSED` were cart-relationship/dynamic-provisioning cases. Cart no longer
+> uses SpiceDB, so they are replaced by `SEC-CART-OWNER-ISOLATION` above. The relational scope-vs-
+> relationship proof now lives in the catalog battery (`SEC-CATALOG-ANONYMOUS-READ-ONLY`:
+> `catalog:write` without `store:main#manager` is denied, and the relationship without the scope is
+> denied at gate 3).
 
 - **SEC-SPOOFED-IDENTITY-HEADERS — Spoofed identity headers**
    - Browser sends `X-User: admin`. Gateway strips it. Trace shows the stripped
@@ -1034,11 +1036,13 @@ Required scenario IDs:
 - **SEC-CHECKOUT-IDEMPOTENCY-COLLISION — Idempotency collision**
     - Same idempotency key plus different body is rejected.
 
-- **SEC-SPICEDB-UNAVAILABLE — SpiceDB unavailable**
-    - Reads and writes fail closed.
+- **SEC-SPICEDB-UNAVAILABLE — SpiceDB unavailable (catalog)**
+    - With SpiceDB down, a catalog write fails closed (denied, never allowed). This is the one
+      operation that consults SpiceDB.
 
-- **SEC-RELATIONSHIP-REMOVAL-IMMEDIATE — Relationship removal**
-    - Remove Alice's cart ownership. Next call is denied without re-login.
+- **SEC-RELATIONSHIP-REMOVAL-IMMEDIATE — Relationship removal (catalog)**
+    - Remove the merchant's `store:main#manager` relationship. The next catalog write is denied
+      without re-login, because the store-management check reads `fully_consistent`.
 
 ## Testing Plan
 
@@ -1063,13 +1067,13 @@ Contract tests:
 
 Integration tests:
 
-- cart ownership
-- catalog management
+- cart owner isolation (non-owner cart access is 404; intrinsic owner-identity, no SpiceDB)
+- catalog management (SpiceDB `store#manage`)
 - order checkout
 - order-to-payment call
 - payment rejecting browser/user token
-- SpiceDB unavailable fail-closed
-- relationship removal without re-login
+- SpiceDB unavailable fail-closed (catalog)
+- store-management relationship removal without re-login (catalog)
 
 Browser e2e:
 
@@ -1077,9 +1081,8 @@ Browser e2e:
 - browse catalog
 - add to cart
 - checkout
-- view order
+- view order (owner reads and cancels own order; non-owner is 404)
 - merchant catalog update
-- support order read
 - Security Trace evidence is available for verifier assertions
 - no browser tokens
 
@@ -1103,34 +1106,34 @@ Vertical slice first, then parallel fan-out:
 3. **Build Cart Service vertical slice**
    - JWT validation.
    - scope gate.
-   - SpiceDB resource check.
+   - owner-identity resource check (cart ownership is intrinsic, not SpiceDB).
    - trace writes.
    - cart UI.
    - security checks `SEC-NO-BROWSER-TOKENS` and `SEC-NON-COMMERCE-AUD`.
-   - security checks `SEC-SCOPE-WITHOUT-RELATIONSHIP`,
-     `SEC-RELATIONSHIP-WITHOUT-SCOPE`, `SEC-OWNERSHIP-PROVISIONED-FOR-CALLER`,
-     `SEC-NO-RESOURCE-HIJACK`, `SEC-PROVISIONING-FAILS-CLOSED`,
-     `SEC-SPOOFED-IDENTITY-HEADERS`, `SEC-BROWSER-AUTHORIZATION-OVERWRITTEN`,
-     `SEC-SECURITY-TRACE-EVIDENCE`, and `SEC-RELATIONSHIP-REMOVAL-IMMEDIATE`.
+   - security checks `SEC-CART-OWNER-ISOLATION`, `SEC-NO-RESOURCE-HIJACK`,
+     `SEC-SPOOFED-IDENTITY-HEADERS`, and `SEC-BROWSER-AUTHORIZATION-OVERWRITTEN`.
    - architecture checks for controller/service/domain/persistence/security boundaries.
    - no-browser-tokens guard remains green.
 
-After this slice is green, the cart implementation becomes the reusable service template.
-The orchestrator should fan out catalog, order, payment, frontend workflow, and harness
-work in parallel with explicit write scopes instead of continuing as a single sequential
-agent.
+After this slice is green, the cart implementation becomes the reusable service template for the
+scope gate and intrinsic-ownership check. The catalog slice is the template for the SpiceDB
+`ResourceAuthorizer` gate. The orchestrator should fan out catalog, order, payment, frontend
+workflow, and harness work in parallel with explicit write scopes instead of continuing as a
+single sequential agent.
 
 4. **Build Catalog Service**
    - anonymous reads.
    - merchant writes.
-   - `store#manage` check.
-   - security check `SEC-CATALOG-ANONYMOUS-READ-ONLY`.
+   - SpiceDB `store#manage` check (the one relational gate 4 in the system).
+   - security checks `SEC-CATALOG-ANONYMOUS-READ-ONLY`, `SEC-SPICEDB-UNAVAILABLE`, and
+     `SEC-RELATIONSHIP-REMOVAL-IMMEDIATE`.
 
 5. **Build Order Service and Payment Service**
    - checkout.
    - S2S client credentials.
    - idempotency.
-   - support read vs owner cancel.
+   - owner-only order read and cancel (non-owner is 404; intrinsic ownership, no SpiceDB; support
+     sharing is out of scope since orders are not relational).
    - security checks `SEC-PAYMENT-NO-BROWSER-ROUTE`,
      `SEC-PAYMENT-WRONG-CLIENT`, `SEC-PAYMENT-REJECTS-USER-TOKEN`,
      `SEC-CHECKOUT-IDEMPOTENT-REPLAY`, and `SEC-CHECKOUT-IDEMPOTENCY-COLLISION`.
@@ -1142,11 +1145,12 @@ agent.
      implementations behind the existing repository interfaces.
    - Move order/payment idempotency into Postgres transactions.
    - Keep Valkey for BFF sessions and short-TTL Security Trace.
-   - Re-run the cart/catalog/order/payment gates to prove persistence did not
-     bypass SpiceDB authorization.
+   - Re-run the cart/catalog/order/payment gates to prove persistence did not bypass the resource
+     check (the SpiceDB store-management check for catalog, the owner-identity check for cart and
+     order).
 
 7. **Complete platform verification**
-   - SpiceDB-unavailable fail-closed.
+   - SpiceDB-unavailable fail-closed (catalog).
    - full local `verify-all.sh` security-verification suite.
    - Security Trace evidence.
    - harness check catalog with stable IDs, commands, expected results, and remediation.
@@ -1179,9 +1183,9 @@ remaining blockers. Every module slice also ships that module's `AGENTS.md` +
 | --- | --- |
 | Scaffold from `oidc-reference` | Copied/adapted BFF front-door boots locally; baseline auth flow runs through gateway; generated manifests use exact version pins from this plan; `SEC-NO-BROWSER-TOKENS` passes; initial `scripts/verify-all.sh` exists and reports the current scaffold state honestly with stable check IDs, bounded/masked output, service-health summary, and explicit pending/skipped states for checks not implemented yet. |
 | Authorization substrate | SpiceDB starts in Compose; schema loads; seed relationships are applied; fake and real `AuthorizationClient` contract tests pass; unavailable SpiceDB path denies in tests. |
-| Cart vertical slice | Cart UI and cart-service run through gateway; JWT, scope, and SpiceDB gates are traced; `SEC-NO-BROWSER-TOKENS`, `SEC-NON-COMMERCE-AUD`, `SEC-SCOPE-WITHOUT-RELATIONSHIP`, `SEC-RELATIONSHIP-WITHOUT-SCOPE`, `SEC-SPOOFED-IDENTITY-HEADERS`, `SEC-BROWSER-AUTHORIZATION-OVERWRITTEN`, `SEC-SECURITY-TRACE-EVIDENCE`, and `SEC-RELATIONSHIP-REMOVAL-IMMEDIATE` pass live; architecture checks for controller/service/domain/persistence/security boundaries pass; no-browser-token guard remains green. |
-| Catalog service | Anonymous product reads work without bearer; merchant writes require `catalog:write` plus `store:main#manage`; non-merchant writes deny; `SEC-CATALOG-ANONYMOUS-READ-ONLY` passes; catalog gates pass through `verify-all.sh`. |
-| Order + payment services | Checkout, order read, support read, owner cancel, and payment S2S flow pass; payment is internal-only and not exposed through browser APISIX routes; Payment Service accepts only Order Service client-credentials tokens with `aud=payment-service`, `azp/client_id=order-service`, and `payments:authorize`; user/browser `commerce-api` tokens are rejected by payment; checkout claims the idempotency key/body before calling payment; same-key/same-body replay returns the same order without double-authorizing payment; same-key/different-body collision rejects before payment is called; `SEC-PAYMENT-NO-BROWSER-ROUTE`, `SEC-PAYMENT-WRONG-CLIENT`, `SEC-PAYMENT-REJECTS-USER-TOKEN`, `SEC-CHECKOUT-IDEMPOTENT-REPLAY`, and `SEC-CHECKOUT-IDEMPOTENCY-COLLISION` pass live; architecture checks remain green. |
+| Cart vertical slice | Cart UI and cart-service run through gateway; JWT, scope, and the owner-identity resource check are traced (cart ownership is intrinsic, not SpiceDB); `SEC-NO-BROWSER-TOKENS`, `SEC-NON-COMMERCE-AUD`, `SEC-CART-OWNER-ISOLATION`, `SEC-NO-RESOURCE-HIJACK`, `SEC-SPOOFED-IDENTITY-HEADERS`, and `SEC-BROWSER-AUTHORIZATION-OVERWRITTEN` pass live; architecture checks for controller/service/domain/persistence/security boundaries pass; no-browser-token guard remains green. |
+| Catalog service | Anonymous product reads work without bearer; merchant writes require `catalog:write` plus the SpiceDB `store:main#manage` relationship; non-merchant writes deny; SpiceDB unavailable fails closed and removing `store:main#manager` denies the next write immediately; `SEC-CATALOG-ANONYMOUS-READ-ONLY`, `SEC-SPICEDB-UNAVAILABLE`, and `SEC-RELATIONSHIP-REMOVAL-IMMEDIATE` pass; catalog gates pass through `verify-all.sh`. |
+| Order + payment services | Checkout, owner-only order read and cancel (non-owner is 404; intrinsic ownership, no SpiceDB), and payment S2S flow pass; payment is internal-only and not exposed through browser APISIX routes; Payment Service accepts only Order Service client-credentials tokens with `aud=payment-service`, `azp/client_id=order-service`, and `payments:authorize`; user/browser `commerce-api` tokens are rejected by payment; checkout claims the idempotency key/body before calling payment; same-key/same-body replay returns the same order without double-authorizing payment; same-key/different-body collision rejects before payment is called; `SEC-PAYMENT-NO-BROWSER-ROUTE`, `SEC-PAYMENT-WRONG-CLIENT`, `SEC-PAYMENT-REJECTS-USER-TOKEN`, `SEC-CHECKOUT-IDEMPOTENT-REPLAY`, and `SEC-CHECKOUT-IDEMPOTENCY-COLLISION` pass live; architecture checks remain green. |
 | Postgres persistence | Postgres starts in Compose; per-service Flyway migrations run; repository implementations persist domain data without changing controllers/domain APIs; order/payment idempotency is transactionally tied to Postgres; prior cart/catalog/order/payment security gates remain green. |
 | Complete platform verification | Full `verify-all.sh` gate passes: unit, contract, integration, browser e2e, no-browser-token guard, architecture checks, and all `SEC-*` security-verification checks; harness output uses stable check IDs, bounded/masked evidence, actionable failure reasons, and service-health summaries; final docs describe business flows, security behind the scenes, authorization model, verification, and production hardening. |
 
@@ -1279,8 +1283,8 @@ security framework.
 - `docker compose up` starts Keycloak, Valkey, Postgres, APISIX, Auth Service,
   SpiceDB, frontend, and services after the persistence slice lands.
 - Business flow: Alice logs in, browses catalog, adds to cart, checks out,
-  order-service calls payment, views the order; merchant manages catalog;
-  support views but cannot cancel.
+  order-service calls payment, views and can cancel her own order (a non-owner gets 404);
+  merchant manages catalog via the SpiceDB `store#manage` gate.
 - The Security Trace shows, per request: browser token absent, session resolved,
   injected bearer fingerprint, scope decision, resource decision, no raw token.
 - `tests/security/` is green through the local `verify-all.sh` gate.

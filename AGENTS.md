@@ -22,8 +22,12 @@ frontend shell, test harness), then add domain services + resource authorization
 - **Lead with the business app** (catalog / cart / checkout / order history / merchant
   catalog management). Security is the *invisible platform* underneath, not the UI.
 - **Security as platform = the four-gate ladder:** gateway session → service JWT
-  (`aud=commerce-api`) → coarse scope/role → fine **SpiceDB** resource check. The fine
-  resource gate (Zanzibar) is the centerpiece.
+  (`aud=commerce-api`) → coarse scope/role → fine resource check. The teaching insight is
+  **one authorization decision point, three homes for a fact:** RBAC/coarse capability lives in
+  the JWT scopes; ReBAC/relationship lives in **SpiceDB** and is used **only where access is
+  genuinely relational (store management / catalog writes)**; intrinsic ownership (cart, order)
+  is a server-set `owner_sub` data attribute checked in the application service. ReBAC earns its
+  cost only for real grants, so SpiceDB is deliberately narrow, not the whole story.
 
 ## Locked decisions — don't re-litigate (detail in `PLAN.md`)
 - **Token:** minted once at login (Keycloak), single `commerce-api` audience, BFF holds it
@@ -34,17 +38,22 @@ frontend shell, test harness), then add domain services + resource authorization
   fail-closed**, `fully_consistent` (so relationship revocation is immediate). SpiceDB runs on a
   **persistent Postgres datastore** (`spicedb_db`, migrated by a one-shot `spicedb-migrate`
   service), so relationships survive restarts (no reseed).
-  **Intrinsic ownership is NOT a SpiceDB relationship (decided 2026-07-01).** Reserve SpiceDB for
-  genuinely relational, sparse grants: cart ownership (dynamically provisioned) and store
-  management (catalog writes). Order access is authorized by the `orders:read`/`orders:write`
-  scope plus an owner-identity check (`order.owner_sub == token subject`) evaluated in
-  `OrderApplicationService` — orders are deliberately absent from the SpiceDB schema. Rationale:
-  ownership is intrinsic to the resource, so materializing a per-order owner tuple would duplicate
-  the `owner_sub` column and, at millions of orders, mean millions of duplicated tuples plus
-  checkout dual-writes. This supersedes the brief LookupResources/Zookie experiment (reverted). The
-  "no `WHERE owner_id` shortcut" rule is refined: no owner predicate may decide access to a
-  *targeted* resource outside `ResourceAuthorizer`; an identity-scoped self-list (`owner_sub =
-  authenticated subject`, subject from the validated token) is scoped retrieval, not authorization.
+  **SpiceDB is used in EXACTLY ONE place: catalog store management (`store#manager` -> `manage`),
+  the one genuinely relational access — "who may act on this store" is a grant (decided
+  2026-07-01, extended to cart 2026-07-02).** Both **cart AND order are intrinsic-ownership data**,
+  NOT SpiceDB relationships: each carries a server-set `owner_sub` (single-holder, immutable, equal
+  to the authenticated token subject), and access is authorized by the coarse
+  `cart:*`/`orders:*` scope plus an owner-identity check (`resource.owner_sub == token subject`)
+  in the application service. A non-owner reading/modifying/cancelling a specific cart or order
+  gets **404** (no enumeration). Cart is created on first add with `owner_sub` set to the caller —
+  **no SpiceDB relationship write, no dynamic provisioning**. Rationale: ownership is intrinsic to
+  the resource, so materializing a per-cart/per-order owner tuple would duplicate the `owner_sub`
+  column and, at millions of rows, mean millions of duplicated tuples plus a dual-write on every
+  create. This supersedes the brief LookupResources/Zookie experiment (reverted) and the earlier
+  cart-in-SpiceDB / dynamic-provisioning design. The "no `WHERE owner_id` shortcut" rule is
+  refined: no owner predicate may decide access to a *targeted* resource outside the application
+  service's owner-identity check; an identity-scoped self-list (`owner_sub = authenticated
+  subject`, subject from the validated token) is scoped retrieval, not authorization.
 - **S2S = client-credentials + structured command** (order→payment), separate
   `payment-service` audience. Payment authorizes the *caller* and trusts `userSub` as data;
   RFC 8693 token exchange is the documented future upgrade for cryptographic user provenance.
@@ -142,8 +151,10 @@ must prove the reusable pattern once, then fan out service work by default.
 Sequential foundation:
 1. Scaffold the BFF front-door and baseline harness.
 2. Add the authorization substrate and `commerce-security-common`.
-3. Build the cart vertical slice as the template for JWT validation, scope checks,
-   `ResourceAuthorizer`, trace evidence, architecture checks, and no-browser-token proof.
+3. Build the cart vertical slice as the template for JWT validation, scope checks, the
+   owner-identity resource check (cart ownership is intrinsic, not SpiceDB), trace evidence,
+   architecture checks, and no-browser-token proof. The catalog slice is the template for the
+   SpiceDB `ResourceAuthorizer` gate (store management is the one relational case).
 
 After the cart slice is green, parallel fan-out is the default:
 - **Catalog agent:** owns `services/catalog-service` and catalog UI/API integration.
@@ -174,16 +185,20 @@ Every slice must preserve these:
 - **Gateway is not business authz:** APISIX resolves sessions, strips unsafe headers,
   injects bearer, validates CSRF, and routes. It does not decide cart/order/catalog
   ownership.
-- **Service gates stay explicit:** service JWT validation, scope checks, and SpiceDB
-  resource checks remain separate gates.
+- **Service gates stay explicit:** service JWT validation, scope checks, and the fine resource
+  check remain separate gates. The resource check is a SpiceDB `store:main#manage` `Check` for
+  catalog writes, and an in-service owner-identity check for cart and order.
 - **Resource authorization stays near the domain:** application services orchestrate
   scope/resource checks; domain objects own business invariants; controllers stay thin.
 - **Fail closed:** missing/invalid tokens, unknown routes, SpiceDB outages, bad
   relationships, and validation failures deny by default.
 - **Provider agnostic:** branch on standard OIDC concepts (`iss`, `aud`, scopes, claims,
   discovery), never provider brand.
-- **SpiceDB remains the fine authz authority:** Postgres ownership columns are business
-  data only; no `WHERE owner_id = ?` shortcut replaces `ResourceAuthorizer`.
+- **The application service is the fine authz authority:** for catalog it delegates to SpiceDB via
+  `ResourceAuthorizer`, and no Postgres column replaces that check; for cart and order it makes an
+  owner-identity check against the intrinsic `owner_sub`. No `WHERE owner_id = ?` shortcut decides
+  access to a *targeted* resource; an identity-scoped self-list (subject from the validated token)
+  is scoped retrieval, not authorization.
 - **Harness evidence stays in the harness:** use stable check IDs with purpose/command/
   expected-result/remediation, bounded/masked evidence, local/test-only fixtures,
   read-only defaults for mutating harness actions, actionable failure output, architecture
@@ -291,13 +306,14 @@ untagged entries are host-wide and stay here.
   re-check multi-aud `azp` and JWS `typ` acceptance (`JWT` + `at+JWT`) — those live in
   library defaults that moved silently on the 4.1.0 GA bump in `oidc-reference`. Keep them
   enforced explicitly in code, not delegated to a default chain.
-- `[→ commerce-security-common + backend services]` SpiceDB is new here: application services use `ResourceAuthorizer`; the
-  `AuthorizationClient` adapter hides the SpiceDB SDK (don't scatter SDK calls through
-  controllers), maps a `ReadConsistency` requirement to a SpiceDB `Consistency` (point/mutation
-  gates `fully_consistent`; list/read-your-writes via a high-water ZedToken), exposes
-  `LookupResources` for list gates, and proves fail-closed when unavailable. The adapter's
-  high-water ZedToken is in-memory per instance (fine single-node; a multi-instance deploy would
-  persist/share it — see `docs/production-hardening.md`).
+- `[→ commerce-security-common + catalog-service]` SpiceDB is new here and used in exactly one
+  place: the catalog store-management gate. The catalog application service uses
+  `ResourceAuthorizer`; the `AuthorizationClient` adapter hides the SpiceDB SDK (don't scatter SDK
+  calls through controllers), runs a per-request `store:main#manage` `Check` read
+  `fully_consistent` (so removing `store:main#manager` denies immediately), and proves fail-closed
+  when unavailable. Cart and order do NOT call SpiceDB: their intrinsic `owner_sub` is checked in
+  the application service, so there is no relationship write, no `LookupResources`, and no ZedToken
+  bookkeeping (the earlier list/Zookie experiment was reverted).
 
 ## Pointers
 - `PLAN.md` — the build spec (architecture, four-gate ladder, SpiceDB schema, services,
