@@ -46,12 +46,18 @@ A request for another user's cart (`GET /api/carts/{id}`) is denied at gate 4.
 Replaying the same key with the same body returns the same order without re-charging. The same
 key with a different body is rejected with `409` before payment runs.
 
-## Read and cancel an order
+## List, read, and cancel an order
 
+- `GET /api/orders`. The order-history list. Gate 3 requires `orders:read`; gate 4 is a
+  `LookupResources(order, owned)` that returns the ids the caller owns, which the service then
+  keyset-pages in Postgres (id-DESC, `limit`+`cursor`). It reads read-your-writes, so an order just
+  placed at checkout appears immediately. Because `owned` is owner-only, a support user's history is
+  their own orders, not every order they can support-read.
 - `GET /api/orders/{id}`. Gate 3 requires `orders:read`; gate 4 is `order:{id}#read`, which the
   schema grants to the owner or an assigned support user.
 - `POST /api/orders/{id}/cancel`. Gate 3 requires `orders:write`; gate 4 is `order:{id}#cancel`,
   which the schema grants to the owner only.
 
-A support user can read an order they are assigned to but cannot cancel it. That split lives in
-the SpiceDB schema (`read = owner + support`, `cancel = owner`), not in service code.
+A support user can read an order they are assigned to but cannot cancel it, and it does not show up
+in their own history. Those splits live in the SpiceDB schema (`read = owner + support`,
+`cancel = owner`, `owned = owner`), not in service code.

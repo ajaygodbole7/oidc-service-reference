@@ -16,8 +16,8 @@ the request path, and the trust boundaries. The ladder is detailed in
 | Keycloak | Authorization server. Issues user and service tokens. | :8080 |
 | Valkey | BFF session store and short-TTL security-trace store. | valkey:6379 |
 | Cart / Catalog / Order / Payment | Domain services. Each runs the four-gate ladder. | :8083 / :8084 / :8086 / :8085 |
-| SpiceDB | Relationship-based authorization (gate 4). | :50051 |
-| Postgres | Per-service persistence (`cart_db`, `catalog_db`, `order_db`, `payment_db`). | postgres:5432 |
+| SpiceDB | Relationship-based authorization (gate 4). Persists relationships to Postgres (`spicedb_db`), migrated by a one-shot `spicedb-migrate` step, so they survive restarts. | :50051 |
+| Postgres | Per-service persistence (`cart_db`, `catalog_db`, `order_db`, `payment_db`) plus SpiceDB's own datastore (`spicedb_db`). | postgres:5432 |
 
 Keycloak, Valkey, Postgres, and APISIX are swappable vendors; application code never branches on
 the brand.
