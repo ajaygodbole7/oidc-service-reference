@@ -49,4 +49,15 @@ class CartDomainTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("at most two decimal places");
   }
+
+  @Test
+  void total_rejects_items_in_mixed_currencies() {
+    Cart cart = new Cart(new CartId("alice-cart"), "alice", List.of());
+    cart.addItem(new ProductId("sku-1"), new Quantity(1), Money.usd("12.50"));
+    cart.addItem(new ProductId("sku-2"), new Quantity(1), new Money(new java.math.BigDecimal("5.00"), "eur"));
+
+    assertThatThrownBy(cart::total)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("currency mismatch");
+  }
 }

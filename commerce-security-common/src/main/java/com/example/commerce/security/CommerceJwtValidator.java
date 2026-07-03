@@ -153,8 +153,14 @@ public final class CommerceJwtValidator implements TokenValidator {
     return authorities;
   }
 
-  // Multi-audience tokens MUST carry azp — the defense against audience confusion.
-  // Explicit, not delegated to a library default that has shifted between releases.
+  // Multi-audience tokens MUST carry azp — the OIDC defense against audience confusion, kept
+  // explicit rather than delegated to a library default that has shifted between releases.
+  //
+  // azp is deliberately NOT required on single-audience tokens: those are authorized by the
+  // aud=commerce-api check alone. Demanding azp unconditionally would reject valid tokens from
+  // IdPs that do not emit it on single-audience tokens (e.g. Cognito carries client_id, not azp),
+  // breaking the provider-agnostic contract. OIDC only mandates azp when more than one audience is
+  // present, which is exactly the condition enforced here.
   private static void enforceAuthorizedParty(JWTClaimsSet claims) {
     List<String> audiences = claims.getAudience();
     if (audiences != null && audiences.size() > 1 && stringClaim(claims, "azp") == null) {

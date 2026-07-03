@@ -262,7 +262,9 @@ class CartApplicationServiceTest {
     }
 
     private static Cart copy(Cart cart) {
-      return new Cart(cart.id(), cart.ownerSub(), cart.items());
+      // Defensive snapshot that preserves the optimistic-lock version, so this fake round-trips
+      // @Version the way the Postgres repository does.
+      return cart.copy();
     }
   }
 
@@ -313,7 +315,8 @@ class CartApplicationServiceTest {
     }
 
     private Cart copy(Cart cart) {
-      return new Cart(cart.id(), cart.ownerSub(), cart.items());
+      // Defensive snapshot that preserves the optimistic-lock version (see RecordingCartRepository).
+      return cart.copy();
     }
   }
 }
