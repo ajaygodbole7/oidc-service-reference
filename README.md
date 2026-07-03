@@ -1,10 +1,11 @@
 # oidc-service-reference
 
-A reference commerce backend that authorizes every request through a three-gate ladder, built
-on a Backend-for-Frontend (BFF) OIDC foundation. This is a reference codebase, not a product.
-It shows how a cookie-session SPA, an API gateway, OIDC service tokens, and coarse scopes/roles
-(conferred by IdP group membership) compose into one authorization path where every gate fails
-closed.
+A teaching reference — not a product — for a commerce backend that authorizes every request
+through a three-gate ladder on a Backend-for-Frontend (BFF) OIDC foundation. It shows how a
+cookie-session SPA, an API gateway, OIDC service tokens, and coarse scopes/roles (conferred by
+IdP group membership) compose into one authorization path where every gate fails closed. It runs
+locally on Docker Compose; production concerns are documented as hardening, not built in (see
+[Status and scope](#status-and-scope)).
 
 The OIDC/BFF front door is adapted from
 [`oidc-reference`](https://github.com/ajaygodbole7/oidc-reference); this repo adds the commerce

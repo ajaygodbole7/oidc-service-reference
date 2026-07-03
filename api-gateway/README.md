@@ -2,9 +2,10 @@
 
 APISIX in standalone mode plus the custom `bff-session` Lua plugin.
 The gateway is the single browser-facing ingress in the full Compose
-stack. The initial scaffold forwards `/auth/*` to the Auth Service unchanged.
-Domain `/api/**` routes are added later, one allowlisted business route at a
-time, after the cart four-gate ladder is implemented.
+stack. It forwards `/auth/*` to the Auth Service and routes the allowlisted
+domain `/api/**` business routes, each attaching `bff-session`. The gateway
+is gate 1 of the three-gate ladder (session resolution, bearer injection,
+header stripping, CSRF) — it does not make business authorization decisions.
 
 ## Files
 

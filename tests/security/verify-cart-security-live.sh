@@ -44,8 +44,10 @@ should_run() {
 # reported as 404. The old relationship/SpiceDB cases (SEC-SCOPE-WITHOUT-RELATIONSHIP,
 # SEC-RELATIONSHIP-WITHOUT-SCOPE, SEC-RELATIONSHIP-REMOVAL-IMMEDIATE,
 # SEC-OWNERSHIP-PROVISIONED-FOR-CALLER, SEC-PROVISIONING-FAILS-CLOSED, SEC-SPICEDB-UNAVAILABLE,
-# and the cart four-gate SEC-SECURITY-TRACE-EVIDENCE) moved to the catalog battery or no longer
-# apply. What remains here is intrinsic-ownership isolation plus the gateway/token-boundary cases.
+# and the four-gate SEC-SECURITY-TRACE-EVIDENCE) were removed with SpiceDB. What remains here is
+# intrinsic-ownership isolation (SEC-CART-OWNER-ISOLATION, SEC-NO-RESOURCE-HIJACK) plus the
+# gateway/token-boundary cases (SEC-NON-COMMERCE-AUD, SEC-SPOOFED-IDENTITY-HEADERS,
+# SEC-BROWSER-AUTHORIZATION-OVERWRITTEN).
 known_case() {
   case "$1" in
     SEC-CART-OWNER-ISOLATION|\
