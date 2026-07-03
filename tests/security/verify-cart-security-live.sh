@@ -13,8 +13,15 @@ warn_low_disk 3
 
 # Full default scope set, and the de-facto cross-harness baseline: verify-live-all runs cart
 # first, and cart's restore_default_auth (EXIT trap) leaves auth-service configured with these
-# scopes, which the catalog and order live gates then rely on. Keep catalog:write + orders:* here.
-DEFAULT_SCOPES="openid,profile,email,roles,api.audience,api.read,cart:read,cart:write,catalog:write,orders:read,orders:write"
+# scopes, which the catalog and order live gates then rely on.
+#
+# catalog:write is deliberately NOT here: after the group-based-RBAC model (option A) it is a
+# REALM ROLE conferred by the /merchants group and merged from realm_access.roles by
+# CommerceJwtValidator — it is NOT a client scope. Requesting it at login makes Keycloak's
+# commerce-auth client reject the authorize with invalid_scope, which bounces the browser back to
+# "/" and breaks every subsequent login (catalog/checkout/order). Keep this list in lockstep with
+# the compose.yaml / auth-service application.yml OIDC_SCOPES default (also catalog:write-free).
+DEFAULT_SCOPES="openid,profile,email,roles,api.audience,api.read,cart:read,cart:write,orders:read,orders:write"
 NON_COMMERCE_AUD_SCOPES="openid,profile,email,roles,api.read,cart:read,cart:write"
 
 requested="${*:-all}"

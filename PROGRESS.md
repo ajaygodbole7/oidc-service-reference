@@ -47,22 +47,37 @@ the ladder is now **three gates** (gateway session -> service JWT -> scope/role)
   roles (stranger re-read, em-dash clean). Prior full SpiceDB/ReBAC reference preserved at git tag
   `spicedb-rebac-reference`.
 
-Verification: **offline authoritative-green** - full reactor clean test (all 7 modules),
-`verify-architecture`, static checks. The NEW group-based authz is **live-proven**: `catalog-live`
-3/3 (merchant 201 via the group-conferred scope, alice 403 at the scope gate, anonymous read-only)
-on a warm stack, plus Keycloak token evidence (merchant `catalog:write` in `realm_access.roles`, NOT
-in `scope`; alice has neither). BLOCKER (environment, not code): a single clean full `verify-live-all`
-/ full browser battery run could not be obtained - the Docker host is resource-starved after this long
-session and APISIX login-redirect timeouts are continuous (the documented APISIX cold-start gotcha).
-Each SEC case passed in isolation/warm; the failures are all `page.waitForURL(KEYCLOAK_AUTH_RE)`
-login timeouts that hop between cases, never authz-logic failures. Next action: on a fresh/warm stack
-(`scripts/up.sh`, let APISIX bind, do NOT restart it mid-run), run `LIVE_ALL_SKIP_UP=1 sh
-scripts/verify-live-all.sh` + the browser specs for the final green.
+Verification: **offline authoritative-green** (full reactor clean test all 7 modules,
+`verify-architecture`, static checks) AND **full live-green, watched, 2026-07-03**:
+`LIVE_ALL_SKIP_UP=1 sh scripts/verify-live-all.sh` EXIT 0 — cart 5/5, catalog 3/3 (merchant 201 via
+the group-conferred scope, alice 403 at the scope gate, anonymous read-only), payment 3, checkout
+idempotent-replay + collision — plus the full browser battery (auth/cart-live/catalog-live/
+checkout-live/order-live) 11 passed / 2 scenario-skipped / 0 failed. Keycloak token evidence holds
+(merchant `catalog:write` in `realm_access.roles`, NOT in `scope`; alice has neither).
 
-Also fixed this session: a stale `auth-service` container was requesting `catalog:write` in
-`OIDC_SCOPES` (Keycloak `invalid_scope` -> login 400); force-recreating auth-service with the
-corrected compose scopes resolved it. If login 400s with "Invalid scopes ... catalog:write",
-recreate auth-service (no host `OIDC_SCOPES` override should include catalog:write).
+The prior "login flake" was **root-caused (via a Playwright failure trace) to TWO deterministic
+harness bugs, not the environment** — both fixed this session:
+1. **Per-case Vite cold-boot.** The SEC harnesses invoke `playwright test --grep` once PER case;
+   with `reuseExistingServer` (E2E_FULL_STACK=1) and no standing dev server, each invocation
+   cold-booted its own Vite. On a loaded host one boot randomly exceeded Playwright's 30s page-setup
+   timeout ("Test timeout … while setting up page"), failing a different case each run. Fix:
+   `scripts/verify-live-all.sh` now boots ONE persistent Vite for the whole battery (every per-case
+   run reuses :5173 — matching `e2e-auth.sh`). Cart cases went 15-25s → ~2s.
+2. **Stale `catalog:write` in the cart harness scope baseline.** `verify-cart-security-live.sh`
+   `DEFAULT_SCOPES` (used by its EXIT-trap auth-service restore) still listed `catalog:write` —
+   a pre-option-A leftover. After option A `catalog:write` is a realm role via the `/merchants`
+   group (merged from `realm_access.roles`), NOT a client scope, so requesting it at login made
+   Keycloak reject the authorize with `invalid_scope`, bouncing the browser back to "/" and breaking
+   every `loginAs` (catalog/checkout/order) after the cart harness ran. The trace showed the
+   authorize URL carrying `catalog:write`. Fix: removed it from `DEFAULT_SCOPES` (now lockstep with
+   the compose / application.yml `OIDC_SCOPES` defaults). If login 400s with "Invalid scopes …
+   catalog:write" again, some `OIDC_SCOPES` override re-added it — that list must stay
+   catalog:write-free.
+
+Note: the catalog merchant-write case is not self-cleaning (leaves SKU `merchant-live-product`), so
+running catalog twice without clearing collides (409). Clear it between full runs:
+`docker compose exec -T postgres psql -U commerce -d catalog_db -c "DELETE FROM products WHERE sku
+LIKE '%merchant-live-product%'"`.
 
 Authz doctrine coherence pass: "ReBAC only where genuinely relational (store management)" —
 ACCEPTED + COMMITTED 2026-07-02 (commits `92ab9f7` code, `ceb3bf7` docs, `23c0d3e` SEC harness).
@@ -1701,3 +1716,17 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   remains. Watched verifiers: targeted order-service Java tests 33/33, targeted frontend Vitest 6/6,
   frontend `tsc --noEmit`, architecture gate, and `git diff --check` all passed. No Docker/live run
   for this small service-level follow-up.
+- 2026-07-03 08:33 PDT — Claude — root-caused the option-A "login flake" via a Playwright failure
+  trace and fixed TWO deterministic harness bugs (NOT environment, as previously suspected):
+  (1) `verify-live-all.sh` boots one persistent Vite for the whole battery so the per-case
+  `playwright test --grep` invocations reuse :5173 instead of cold-booting (was tripping Playwright's
+  30s page-setup timeout on a loaded host — a random case failed each run); (2) removed the stale
+  `catalog:write` from `verify-cart-security-live.sh` `DEFAULT_SCOPES` — after option A it's a realm
+  role via the `/merchants` group, not a client scope, so its presence in the login authorize made
+  Keycloak reject with `invalid_scope` and broke every `loginAs` (catalog/checkout/order) after the
+  cart harness ran. The trace showed the authorize URL carrying `catalog:write`. Watched verifiers on
+  a warm OrbStack stack: `LIVE_ALL_SKIP_UP=1 verify-live-all.sh` EXIT 0 (cart 5/5, catalog 3/3,
+  payment 3, checkout replay+collision); full browser battery 11 passed / 2 scenario-skipped / 0
+  failed (the one 409 was a stale `merchant-live-product` SKU from the prior run, re-confirmed clean
+  3/3 after clearing it). Env: JAVA_HOME=~/.sdkman/candidates/java/26.0.1-amzn,
+  DOCKER_HOST=unix://$HOME/.orbstack/run/docker.sock, node v22.22.3. Committed; stack torn down.
