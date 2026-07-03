@@ -29,7 +29,7 @@ async function emptyTheCart(page: Page): Promise<void> {
   await expect(page.getByText("Your cart is empty")).toBeVisible();
 }
 
-test("checkout slice: add to cart through the four gates, place order, see confirmation", async ({ page }) => {
+test("checkout slice: add to cart through the three-gate ladder, place order, see confirmation", async ({ page }) => {
   test.skip(process.env.E2E_FULL_STACK !== "1", "requires live local stack");
 
   await loginAs(page, "alice");
@@ -51,7 +51,7 @@ test("checkout slice: add to cart through the four gates, place order, see confi
   // to the catalog product), so the cart shows the real product name, not the cart-service id echo.
   await expect(page.getByText(/starter mug/i)).toBeVisible();
 
-  // 3. Check out -> order-service reads the cart (gate-4 CART_READ) -> payment S2S + idempotency.
+  // 3. Check out -> order-service reads the caller's cart by subject -> payment S2S + idempotency.
   await page.getByLabel(/postal code/i).fill("94105");
   await page.getByRole("button", { name: /place order/i }).click();
 
@@ -71,8 +71,8 @@ test("checkout slice: add to cart through the four gates, place order, see confi
   expect(browserState).not.toMatch(TOKEN_MATERIAL_RE);
   expect(await page.content()).not.toMatch(TOKEN_MATERIAL_RE);
 
-  // 5b. Order history: the new GET /api/orders endpoint (four gates: session -> JWT -> orders:read
-  // scope -> per-order SpiceDB order:read) lists the just-placed order for the authenticated caller.
+  // 5b. Order history: GET /api/orders (session -> JWT -> orders:read scope, then an owner-scoped
+  // self-list on owner_sub) lists the just-placed order for the authenticated caller.
   // Navigate via the Orders nav link (SPA navigation preserves the session — no full-page reload).
   await page.getByRole("link", { name: "Orders", exact: true }).click();
   await page.waitForURL(/\/orders$/);

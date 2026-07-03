@@ -98,8 +98,9 @@ application service:
   `WHERE owner_id = ?` IDOR shortcut. The cursor only ever keys on the caller's own order ids.
 
 Ownership as a data attribute is the right model here: the owner is a property the resource
-already carries, so no separate relationship store is needed. Coarse capability (from group
-membership) plus intrinsic ownership covers every operation in the reference.
+already carries, checked in the application service against the authenticated subject. Coarse
+capability (from group membership) plus intrinsic ownership covers every operation in the
+reference.
 
 ## Fail-closed
 

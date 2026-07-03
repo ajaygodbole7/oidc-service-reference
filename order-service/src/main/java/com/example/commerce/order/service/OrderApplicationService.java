@@ -21,9 +21,9 @@ public final class OrderApplicationService {
 
   private static final String ORDERS_READ = "orders:read";
   private static final String ORDERS_WRITE = "orders:write";
-  // Trace labels for the order owner-identity decision: gate 4 for orders is an intrinsic-ownership
-  // attribute check against the authenticated subject, not a relationship lookup. Checkout resolves
-  // the caller's own cart by subject, so there is no cart resource relationship to check either.
+  // Trace labels for the order owner-identity decision: order ownership is intrinsic, so access is
+  // an attribute check of the order's owner_sub against the authenticated subject. Checkout resolves
+  // the caller's own cart by subject, so that by-subject lookup is itself the cart authorization.
   private static final String ORDER_READ = "read";
   private static final String ORDER_CANCEL = "cancel";
 
@@ -86,8 +86,8 @@ public final class OrderApplicationService {
     traces.add(scopeAuthorizer.requireScope(principal, ORDERS_WRITE));
 
     // The cart is resolved by the authenticated subject (never a client-supplied cart id), so this
-    // by-subject lookup already returns only the caller's own cart — that resolution is the cart
-    // authorization. There is no SpiceDB cart#read gate: cart ownership is intrinsic, not a relationship.
+    // by-subject lookup already returns only the caller's own cart — that resolution is itself the
+    // cart authorization: the caller can only load their own cart.
     CartSnapshot cart = cartLookup.findCurrentCartForSubject(principal.subject())
         .orElseThrow(() -> new OrderNotFoundException("cart not found for current user"));
 
@@ -128,8 +128,8 @@ public final class OrderApplicationService {
         cart.total(),
         authorization.authorizationId(),
         clock.instant());
-    // Ownership is intrinsic: Order.confirmed sets owner_sub to the caller. There is no SpiceDB
-    // owner relationship to write (and therefore no charged-but-orphaned-order window to guard).
+    // Ownership is intrinsic: Order.confirmed sets owner_sub to the caller as a data attribute on
+    // the order itself (and therefore no charged-but-orphaned-order window to guard).
     Order saved = checkoutPersistence.persistAndLink(principal.subject(), idempotencyKey, order);
     return new OrderResult(saved, List.copyOf(traces));
   }
@@ -149,8 +149,8 @@ public final class OrderApplicationService {
     String afterId = CursorPaginator.decodeCursor(cursor);
     // Order history is the caller's own orders. Ownership is intrinsic (server-set owner_sub), so
     // this is identity-scoped retrieval for the authenticated subject, authorized by the orders:read
-    // scope - not a per-order SpiceDB grant. The subject comes from the validated token, never the
-    // request, so this is a scoped read of the caller's own data, not a WHERE owner_id IDOR shortcut.
+    // scope. The subject comes from the validated token, never the request, so this is a scoped read
+    // of the caller's own data, not a WHERE owner_id IDOR shortcut.
     List<Order> window = orderRepository.findPageByOwnerSub(principal.subject(), afterId, pageSize + 1);
     boolean hasMore = window.size() > pageSize;
     List<Order> pageRows = hasMore ? window.subList(0, pageSize) : window;
@@ -192,8 +192,8 @@ public final class OrderApplicationService {
     return existing;
   }
 
-  // Gate 4 for orders: ownership is intrinsic to the order (server-set owner_sub), so access is an
-  // identity check against the authenticated subject, not a relationship lookup. A non-owner is
+  // Order ownership is intrinsic to the order (server-set owner_sub), so access is an owner-identity
+  // check against the authenticated subject, made here in the application service. A non-owner is
   // reported as not found so order ids cannot be enumerated by non-owners.
   private DecisionTrace requireOwner(CommercePrincipal principal, Order order, String permission) {
     String subject = "user:" + principal.subject();

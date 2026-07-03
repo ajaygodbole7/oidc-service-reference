@@ -16,9 +16,9 @@ public final class CartApplicationService {
 
   private static final String CART_READ = "cart:read";
   private static final String CART_WRITE = "cart:write";
-  // Trace labels for the cart owner-identity decision: gate 4 for carts is an intrinsic-ownership
-  // attribute check against the authenticated subject, not a relationship lookup — mirrors
-  // order-service.
+  // Trace labels for the cart owner-identity decision: cart ownership is intrinsic (server-set
+  // owner_sub), so this is an attribute check against the authenticated subject in the application
+  // service — mirrors order-service.
   private static final String READ = "read";
   private static final String WRITE = "write";
 
@@ -62,8 +62,8 @@ public final class CartApplicationService {
     Cart cart = repository.findByOwnerSub(principal.subject()).orElse(null);
     if (cart == null) {
       // First add: mint a server-generated id and set owner_sub to the authenticated caller.
-      // Ownership is intrinsic (no SpiceDB relationship to provision). Any client-supplied cart id
-      // is ignored: the id comes only from the server-side generator.
+      // Ownership is intrinsic: the id comes only from the server-side generator, so any
+      // client-supplied cart id is ignored.
       CartId cartId = cartIdGenerator.get();
       Cart created = new Cart(cartId, principal.subject(), List.of());
       created.addItem(command.productId(), command.quantity(), command.unitPrice());
@@ -92,9 +92,9 @@ public final class CartApplicationService {
     return new CartResult(cart, List.of(scopeTrace, ownerTrace));
   }
 
-  // Gate 4 for carts: ownership is intrinsic to the cart (server-set owner_sub), so access is an
-  // identity check against the authenticated subject, not a relationship lookup. A non-owner is
-  // reported as not found so cart ids cannot be enumerated by non-owners.
+  // Cart ownership is intrinsic (server-set owner_sub), so access is an owner-identity check in the
+  // application service against the authenticated subject. A non-owner is reported as not found so
+  // cart ids cannot be enumerated by non-owners.
   private DecisionTrace requireOwner(CommercePrincipal principal, Cart cart, String permission) {
     if (!cart.ownerSub().equals(principal.subject())) {
       throw new CartNotFoundException("cart not found: " + cart.id().value());

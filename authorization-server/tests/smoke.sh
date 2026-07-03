@@ -80,9 +80,9 @@ assert((alice.realmRoles || []).includes("user"), "alice must have user role");
 assert((admin.realmRoles || []).includes("user"), "admin must have user role");
 assert((admin.realmRoles || []).includes("admin"), "admin must have admin role");
 assert(((alice.attributes || {}).commerce_sub || []).includes("alice"),
-       "alice must have stable commerce_sub for local SpiceDB relationships");
+       "alice must have a stable commerce_sub (the subject used as the intrinsic owner identity)");
 assert(((admin.attributes || {}).commerce_sub || []).includes("admin"),
-       "admin must have stable commerce_sub for local SpiceDB relationships");
+       "admin must have a stable commerce_sub (the subject used as the intrinsic owner identity)");
 
 assert(auth, "missing Auth Service client (commerce-auth)");
 assert(auth.publicClient === false, "Auth Service client must be confidential");
@@ -104,14 +104,18 @@ assert(Array.isArray(auth.webOrigins) && auth.webOrigins.length === 0,
 for (const scope of ["openid", "profile", "email", "roles", "api.read"]) {
   assert(auth.defaultClientScopes.includes(scope), `Auth Service default scopes must include ${scope}`);
 }
-for (const scope of ["cart:read", "cart:write", "catalog:write", "orders:read", "orders:write"]) {
+for (const scope of ["cart:read", "cart:write", "orders:read", "orders:write"]) {
   assert(scopes.has(scope), `missing ${scope} client scope`);
   assert(scopes.get(scope).attributes["include.in.token.scope"] === "true",
          `${scope} must be emitted in the access-token scope claim`);
 }
-for (const scope of ["api.audience", "cart:read", "cart:write", "catalog:write", "orders:read", "orders:write", "api.write", "admin.read"]) {
+for (const scope of ["api.audience", "cart:read", "cart:write", "orders:read", "orders:write", "api.write", "admin.read"]) {
   assert((auth.optionalClientScopes || []).includes(scope), `Auth Service optional scopes must include ${scope}`);
 }
+// catalog:write is a realm role conferred by the /merchants group, not a client scope.
+assert(realmRoles.has("catalog:write"), "catalog:write must exist as a realm role");
+assert((realm.groups || []).some((g) => g.name === "merchants" && (g.realmRoles || []).includes("catalog:write")),
+       "the /merchants group must confer the catalog:write realm role");
 
 assert(apiGateway, "missing API Gateway client (commerce-api-gateway)");
 assert(apiGateway.publicClient === false, "API Gateway client must be confidential");

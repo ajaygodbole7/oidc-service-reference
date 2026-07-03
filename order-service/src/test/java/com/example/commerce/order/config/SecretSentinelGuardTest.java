@@ -13,7 +13,7 @@ import org.springframework.mock.env.MockEnvironment;
  * Focused unit tests for order-service's boot-time sentinel guard. Avoids @SpringBootTest
  * because the guard's behavior is entirely a function of the resolved properties + the active
  * profiles; we want fast, single-purpose assertions. order-service guards two sentinel-defaulted
- * secrets (datasource password + payment client secret); it has no SpiceDB preshared key.
+ * secrets (datasource password + payment client secret).
  */
 @ExtendWith(OutputCaptureExtension.class)
 class SecretSentinelGuardTest {

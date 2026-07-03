@@ -68,7 +68,7 @@ class OrderApplicationServiceTest {
     assertThat(result.order().id()).isEqualTo(new OrderId("generated-order"));
     assertThat(result.order().sourceCartId()).isEqualTo(new CartId("alice-cart"));
     // The cart is resolved by the authenticated subject (never a client-supplied cart id), so the
-    // by-subject lookup is the cart authorization: order-service makes no SpiceDB call at all.
+    // by-subject lookup is itself the cart authorization: the caller can only load their own cart.
     assertThat(paymentClient.commands())
         .extracting(PaymentAuthorizationCommand::cartId)
         .containsExactly(new CartId("alice-cart"));
@@ -78,8 +78,8 @@ class OrderApplicationServiceTest {
   @Test
   void checkout_rejects_when_no_cart_resolves_for_the_caller_and_does_not_persist() {
     // The cart is resolved by subject; if the caller has no current cart, checkout fails before
-    // payment and no order row is committed. There is no SpiceDB gate — the by-subject resolution
-    // is the cart authorization.
+    // payment and no order row is committed. The by-subject resolution is itself the cart
+    // authorization.
     RecordingPaymentClient paymentClient = new RecordingPaymentClient();
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of());
     CartLookup emptyCartLookup = subject -> Optional.empty();
@@ -209,9 +209,9 @@ class OrderApplicationServiceTest {
 
   @Test
   void list_orders_returns_only_the_callers_own_orders() {
-    // Gate 4 (list form): order ownership is intrinsic (server-set owner_sub). The history list is
-    // the caller's own rows, selected by owner_sub == the authenticated subject. bob's order is never
-    // considered, and the list makes NO SpiceDB call at all.
+    // Order history is an identity-scoped self-list: order ownership is intrinsic (server-set
+    // owner_sub), so the list is the caller's own rows, selected by owner_sub == the authenticated
+    // subject. bob's order is never considered.
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(
         aliceOrder(),
         Order.confirmed(
@@ -256,7 +256,7 @@ class OrderApplicationServiceTest {
 
   @Test
   void list_orders_is_empty_when_caller_owns_none() {
-    // The only stored order is bob's; alice owns nothing → empty page, null cursor. No SpiceDB call.
+    // The only stored order is bob's; alice owns nothing → empty page, null cursor.
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(
         Order.confirmed(
             new OrderId("bob-order"), "bob", new CartId("bob-cart"),
@@ -285,7 +285,7 @@ class OrderApplicationServiceTest {
   @Test
   void get_order_hides_non_owned_order_as_not_found() {
     // A non-owner gets 404 (OrderNotFoundException), never a distinct 403, so order ids cannot be
-    // enumerated. Ownership is an intrinsic data attribute, not a SpiceDB denial.
+    // enumerated. Ownership is an intrinsic data attribute checked against the authenticated subject.
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
     OrderApplicationService service = service(
         orderRepository, cartLookup(), new RecordingPaymentClient());

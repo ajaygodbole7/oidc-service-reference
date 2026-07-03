@@ -165,11 +165,10 @@ Important distinction:
 - **Roles via IdP group membership.** Roles/capabilities are conferred by group membership,
   carried in the token, and read from a configurable claim path so the same code maps across
   providers (Entra/Okta/Auth0/Cognito/Keycloak). Branch on standard OIDC claims, never the brand.
-- **SpiceDB / ReBAC was explored and removed.** An earlier design put catalog store management (and
-  briefly cart) in SpiceDB as a Zanzibar relationship store. It was removed in favor of the
-  group-based RBAC model above, which is more relatable to the way real IdPs (Entra/Okta/Auth0/
-  Cognito) confer roles through groups. The prior four-gate / SpiceDB state is at git tag
-  `spicedb-rebac-reference`.
+- **No relationship/authorization store.** Coarse RBAC via IdP group membership plus intrinsic
+  ownership (a server-set `owner_sub` checked in the application service) is the whole authorization
+  model. This maps directly onto how real IdPs (Entra/Okta/Auth0/Cognito) confer roles through
+  groups, and keeps ownership as intrinsic data rather than a relationship to store and query.
 - **S2S.** Client credentials plus structured command for
   `order-service -> payment-service`.
 - **Payment limitation.** Payment authorizes the caller service and trusts
@@ -599,13 +598,10 @@ Provider mapping (the reference branches on standard OIDC claims, never the bran
 | Amazon Cognito | `cognito:groups` | `cognito:groups` |
 | Keycloak (local stand-in) | `realm_access.roles` | `realm_access.roles` |
 
-> Note: SpiceDB / ReBAC was explored and removed. An earlier design put catalog store management
-> (and briefly cart) in SpiceDB as a Zanzibar relationship store; it was replaced by the
-> group-based RBAC model above, which maps more directly onto how Entra/Okta/Auth0/Cognito confer
-> roles through groups. Cart and order ownership is intrinsic data (server-set `owner_sub`,
-> single-holder, immutable, equal to the token subject), checked as an owner-identity comparison in
-> the application service. The prior four-gate / SpiceDB state is at git tag
-> `spicedb-rebac-reference`.
+> Note: coarse RBAC via the group-conferred roles above is the whole capability model — it maps
+> directly onto how Entra/Okta/Auth0/Cognito confer roles through groups. Cart and order ownership
+> is intrinsic data (a server-set `owner_sub`: single-holder, immutable, equal to the token
+> subject), checked as an owner-identity comparison in the application service.
 
 ## Spring Boot Service Structure
 
@@ -974,15 +970,6 @@ Required scenario IDs:
    - A caller cannot create or claim an existing/attacker-chosen cart id. The create
      path ignores any request/body value that resembles a cart id and uses only a
      server-generated id with `owner_sub` set to the caller; access to another cart id remains 404.
-
-> Removed when SpiceDB / ReBAC was removed (prior state at git tag `spicedb-rebac-reference`):
-> the cart-relationship/dynamic-provisioning cases (`SEC-SCOPE-WITHOUT-RELATIONSHIP`,
-> `SEC-RELATIONSHIP-WITHOUT-SCOPE`, `SEC-OWNERSHIP-PROVISIONED-FOR-CALLER`,
-> `SEC-PROVISIONING-FAILS-CLOSED`) and the catalog relationship cases (`SEC-SPICEDB-UNAVAILABLE`,
-> `SEC-RELATIONSHIP-REMOVAL-IMMEDIATE`). Cart is covered by `SEC-CART-OWNER-ISOLATION` above, and
-> catalog write authorization is now the coarse capability gate: `SEC-CATALOG-ANONYMOUS-READ-ONLY`
-> proves a token without `catalog:write` is denied at gate 3, and a merchant (whose token carries
-> `catalog:write` from the merchant group) succeeds.
 
 - **SEC-SPOOFED-IDENTITY-HEADERS — Spoofed identity headers**
    - Browser sends `X-User: admin`. Gateway strips it. Trace shows the stripped

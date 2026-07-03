@@ -15,12 +15,12 @@ warn_low_disk 3
 # first, and cart's restore_default_auth (EXIT trap) leaves auth-service configured with these
 # scopes, which the catalog and order live gates then rely on.
 #
-# catalog:write is deliberately NOT here: after the group-based-RBAC model (option A) it is a
-# REALM ROLE conferred by the /merchants group and merged from realm_access.roles by
-# CommerceJwtValidator — it is NOT a client scope. Requesting it at login makes Keycloak's
-# commerce-auth client reject the authorize with invalid_scope, which bounces the browser back to
-# "/" and breaks every subsequent login (catalog/checkout/order). Keep this list in lockstep with
-# the compose.yaml / auth-service application.yml OIDC_SCOPES default (also catalog:write-free).
+# catalog:write is deliberately NOT here: it is a realm role conferred by the /merchants group and
+# merged from realm_access.roles by CommerceJwtValidator, not a client scope. Requesting it at login
+# makes Keycloak's commerce-auth client reject the authorize with invalid_scope, which bounces the
+# browser back to "/" and breaks every subsequent login (catalog/checkout/order). Keep this list in
+# lockstep with the compose.yaml / auth-service application.yml OIDC_SCOPES default (also
+# catalog:write-free).
 DEFAULT_SCOPES="openid,profile,email,roles,api.audience,api.read,cart:read,cart:write,orders:read,orders:write"
 NON_COMMERCE_AUD_SCOPES="openid,profile,email,roles,api.read,cart:read,cart:write"
 
@@ -40,14 +40,11 @@ should_run() {
   esac
 }
 
-# Cart no longer uses SpiceDB: ownership is intrinsic (server-set owner_sub) and a non-owner is
-# reported as 404. The old relationship/SpiceDB cases (SEC-SCOPE-WITHOUT-RELATIONSHIP,
-# SEC-RELATIONSHIP-WITHOUT-SCOPE, SEC-RELATIONSHIP-REMOVAL-IMMEDIATE,
-# SEC-OWNERSHIP-PROVISIONED-FOR-CALLER, SEC-PROVISIONING-FAILS-CLOSED, SEC-SPICEDB-UNAVAILABLE,
-# and the four-gate SEC-SECURITY-TRACE-EVIDENCE) were removed with SpiceDB. What remains here is
-# intrinsic-ownership isolation (SEC-CART-OWNER-ISOLATION, SEC-NO-RESOURCE-HIJACK) plus the
-# gateway/token-boundary cases (SEC-NON-COMMERCE-AUD, SEC-SPOOFED-IDENTITY-HEADERS,
-# SEC-BROWSER-AUTHORIZATION-OVERWRITTEN).
+# Cart ownership is intrinsic: the cart carries a server-set owner_sub and a non-owner targeting a
+# specific cart id gets 404 (no enumeration). The cart harness proves that owner-identity check
+# alongside the gateway/token boundary — intrinsic-ownership isolation (SEC-CART-OWNER-ISOLATION,
+# SEC-NO-RESOURCE-HIJACK) plus the gateway/token-boundary cases (SEC-NON-COMMERCE-AUD,
+# SEC-SPOOFED-IDENTITY-HEADERS, SEC-BROWSER-AUTHORIZATION-OVERWRITTEN).
 known_case() {
   case "$1" in
     SEC-CART-OWNER-ISOLATION|\

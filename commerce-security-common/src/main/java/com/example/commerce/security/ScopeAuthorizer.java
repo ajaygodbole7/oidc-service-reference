@@ -1,6 +1,6 @@
 package com.example.commerce.security;
 
-/** Gate 3 of the four-gate ladder: coarse action authorization by JWT scope. */
+/** Gate 3 of the three-gate ladder: coarse action authorization by JWT scope. */
 public final class ScopeAuthorizer {
 
   public DecisionTrace requireScope(CommercePrincipal principal, String scope) {

@@ -37,7 +37,7 @@ root reactor or install that module before running this module standalone.
 - `SEC-CHECKOUT-IDEMPOTENCY-COLLISION`
 - `SEC-ORDER-OWNER-CANCEL` (owner may cancel; a non-owner cancel is 404)
 - Order read/cancel is owner-only via the owner-identity check; there is no support-read path
-  (support sharing was judged out of scope - order ownership is intrinsic, not a relationship).
+  (order access is owner-only; order ownership is intrinsic data).
 
 ## Gotchas
 - Order persistence is Postgres-backed in this slice. Checkout idempotency uses a unique
@@ -45,6 +45,5 @@ root reactor or install that module before running this module standalone.
   `OrderCheckoutPersistence` transaction.
 - `CartLookup` remains a local fixture/port in order-service; the caller's cart is resolved by
   subject, which is the cart authorization.
-- Order access is authorized as data (owner-identity). Do not reintroduce `order#...` (or
-  `cart#...`) relationships: ownership is intrinsic and belongs in the application service's
-  owner-identity check.
+- Order access is authorized as data (owner-identity): the order's server-set `owner_sub` is
+  checked against the authenticated subject in the application service's owner-identity check.

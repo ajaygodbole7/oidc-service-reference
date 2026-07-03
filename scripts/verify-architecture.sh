@@ -8,7 +8,7 @@
 # is Java-version-proof, dependency-free, and catches the import-level layering violations
 # that matter here.
 #
-# Invariants (the four-gate ladder's structural contract):
+# Invariants (the three-gate ladder's structural contract):
 #  - domain is pure: no framework or other-layer imports (depends inward only)
 #  - web (controllers) never import persistence: they go through the application service
 #  - the gate authorizer lives exactly at the service boundary: ScopeAuthorizer is used only
@@ -88,9 +88,9 @@ for svc in cart catalog order payment; do
 done
 
 # Every browser-facing service invokes the coarse scope gate (gate 3). Authorization in this
-# reference is a three-gate ladder (gateway session -> service JWT -> scope/role from the IdP);
-# there is no gate-4 resource engine. Roles are conferred by IdP group membership and carried in
-# the token, and intrinsic ownership (cart, order) is checked as a data attribute in the service.
+# reference is a three-gate ladder (gateway session -> service JWT -> scope/role from the IdP).
+# Roles are conferred by IdP group membership and carried in the token, and intrinsic ownership
+# (cart, order) is checked as a data attribute in the application service.
 for svc in cart catalog order; do
   base="$svc-service/src/main/java/com/example/commerce/$svc"
   assert_import_present "$base/service" \

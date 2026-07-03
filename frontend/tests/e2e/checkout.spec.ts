@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // Mocked cart-mutation + checkout flow (no live stack), the same style as cart.spec.ts's
 // token-boundary smoke: it drives the React 19 Actions (add-to-cart, checkout) and the
 // useOptimistic cart count through stubbed /api responses, so the inner red->green loop
-// needs only the Vite dev server. The live four-gate proof of the same flow lives in
+// needs only the Vite dev server. The live three-gate proof of the same flow lives in
 // cart-live.spec.ts / order-live.spec.ts.
 //
 // RED until: the product-detail "Add to cart" Action, the header cart-count badge, the

@@ -2,7 +2,7 @@
 # so it must supply every value OrderProperties requires (the @NotBlank fields with no Java default).
 # The context tests supply explicit dummy values here so the application context refreshes without a
 # real secret or live endpoint in the environment. The repository tests never call the payment
-# client; these values only need to bind. Order-service has no SpiceDB configuration.
+# client; these values only need to bind.
 order:
   oidc:
     issuer-uri: https://issuer.example.test/realms/test

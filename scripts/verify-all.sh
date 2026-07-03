@@ -46,20 +46,6 @@ grep -q 'postgres:18.4' compose.yaml \
   || fail_check HARNESS-PIN-POSTGRES "Postgres image must be pinned to 18.4"
 grep -q '"packageManager": "pnpm@11.7.0"' frontend/package.json \
   || fail_check HARNESS-PIN-PNPM "frontend package manager must be pinned to pnpm 11.7.0"
-grep -q '<artifactId>authzed</artifactId>' commerce-security-common/pom.xml \
-  || fail_check HARNESS-PIN-AUTHZED-JAVA "Authzed Java SDK dependency must be present"
-grep -q '<version>1.6.0</version>' commerce-security-common/pom.xml \
-  || fail_check HARNESS-PIN-AUTHZED-JAVA "Authzed Java SDK must be pinned to 1.6.0"
-grep -q '<version>1.72.0</version>' commerce-security-common/pom.xml \
-  || fail_check HARNESS-PIN-GRPC-JAVA "gRPC Java must be pinned to 1.72.0"
-grep -q '<artifactId>guava</artifactId>' commerce-security-common/pom.xml \
-  || fail_check HARNESS-PIN-GUAVA "Guava dependency management override must be present"
-grep -q '<version>33.5.0-jre</version>' commerce-security-common/pom.xml \
-  || fail_check HARNESS-PIN-GUAVA "Guava must be pinned to 33.5.0-jre"
-grep -q '<artifactId>error_prone_annotations</artifactId>' commerce-security-common/pom.xml \
-  || fail_check HARNESS-PIN-ERROR-PRONE-ANNOTATIONS "Error Prone annotations override must be present"
-grep -q '<version>2.42.0</version>' commerce-security-common/pom.xml \
-  || fail_check HARNESS-PIN-ERROR-PRONE-ANNOTATIONS "Error Prone annotations must be pinned to 2.42.0"
 pass HARNESS-PINNED-VERSIONS "initial manifests use exact scaffold pins"
 
 check_absent_in HARNESS-NO-RESOURCE-SERVER 'backend-resource-server\|resource-server:8082' \

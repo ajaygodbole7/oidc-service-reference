@@ -96,11 +96,10 @@ class GlobalExceptionHandlerTest {
         .andExpect(jsonPath("$.detail").value("missing required scope cart:read"))
         .andExpect(jsonPath("$.errorCode").value("AUTHORIZATION_DENIED"))
         .andExpect(jsonPath("$.type").value("https://errors.example.com/catalog/authorization-denied"))
-        // the decision trace (subject / resource / zedtoken sentinel) must NOT leak:
-        .andExpect(content().string(Matchers.not(Matchers.containsString("zedtoken-abc123"))))
+        // the decision trace (subject / resource / internal reason) must NOT leak:
+        .andExpect(content().string(Matchers.not(Matchers.containsString("owner-check-internal-detail-abc123"))))
         .andExpect(content().string(Matchers.not(Matchers.containsString("user:alice"))))
-        .andExpect(content().string(Matchers.not(Matchers.containsString("cart:c-1"))))
-        .andExpect(content().string(Matchers.not(Matchers.containsString("spicedb permission check failed"))));
+        .andExpect(content().string(Matchers.not(Matchers.containsString("cart:c-1"))));
   }
 
   @Test
@@ -192,12 +191,10 @@ class GlobalExceptionHandlerTest {
 
     @GetMapping("/boom/denied")
     String denied() {
-      // message is the SAFE denial reason; the sensitive trace (subject/resource/zedtoken) is separate.
-      DecisionTrace trace = new DecisionTrace(
-          "resource",
-          false,
-          "spicedb permission check failed",
-          Map.of("subject", "user:alice", "resource", "cart:c-1", "zedtoken", "zedtoken-abc123"));
+      // message is the SAFE denial reason; the sensitive DecisionTrace (subject / resource /
+      // internal reason) is separate and must never reach the response body.
+      DecisionTrace trace = DecisionTrace.owner(
+          false, "user:alice", "cart:c-1", "read", "owner-check-internal-detail-abc123");
       throw new AuthorizationDeniedException("missing required scope cart:read", trace);
     }
 

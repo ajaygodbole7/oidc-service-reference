@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
  * Boot-time fail-closed guard against shipping a committed dev secret to a non-local profile.
  * cart-service seeds a dev default for its datasource password so the stack is zero-config
  * locally; that default carries the marker {@value SecretSentinel#MARKER} (shared via
- * {@link SecretSentinel}). Cart does not use SpiceDB, so there is no SpiceDB key to guard here.
+ * {@link SecretSentinel}). The datasource password is the only sentinel secret to guard here.
  *
  * <p>The guard fails closed: any secret still holding the sentinel aborts boot under
  * <em>any</em> profile that is not an explicit local-dev profile (local/dev/test) — including

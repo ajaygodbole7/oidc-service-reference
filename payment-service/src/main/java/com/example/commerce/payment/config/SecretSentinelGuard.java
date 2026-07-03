@@ -11,8 +11,8 @@ import org.springframework.stereotype.Component;
  * Boot-time fail-closed guard against shipping a committed dev secret to a non-local profile.
  * payment-service seeds a dev default for its datasource password so the stack is zero-config
  * locally; the default carries the marker {@value SecretSentinel#MARKER} (shared via
- * {@link SecretSentinel}). (payment-service has no SpiceDB key — it authorizes the calling
- * service via its JWT, not via ReBAC — so the datasource password is its only sentinel secret.)
+ * {@link SecretSentinel}). payment-service authorizes the calling service via its JWT, so the
+ * datasource password is its only sentinel secret.
  *
  * <p>The guard fails closed: the secret still holding the sentinel aborts boot under
  * <em>any</em> profile that is not an explicit local-dev profile (local/dev/test) — including

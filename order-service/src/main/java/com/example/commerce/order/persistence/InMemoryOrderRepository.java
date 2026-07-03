@@ -24,7 +24,7 @@ public final class InMemoryOrderRepository implements OrderRepository {
         new OrderId("alice-order"),
         "alice",
         new CartId("alice-cart"),
-        // Canonical product TSID (was "starter-mug"); order/cart ids stay readable for SpiceDB.
+        // Canonical product TSID; ids stay human-readable in fixtures.
         List.of(new OrderLine(new ProductId("6801HWW000000"), 1, Money.usd("12.50"))),
         Money.usd("12.50"),
         "local-auth-alice-order",

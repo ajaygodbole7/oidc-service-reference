@@ -30,7 +30,7 @@ CREATE TABLE order_idempotency (
 );
 
 -- Seed parity with InMemoryOrderRepository.withLocalFixtures.
--- Order/cart ids stay readable (SpiceDB references them); version starts at 0 (the @Version default).
+-- Order/cart ids stay human-readable; version starts at 0 (the @Version default).
 INSERT INTO orders (
     id,
     version,
@@ -53,7 +53,7 @@ INSERT INTO orders (
     'CONFIRMED'
 );
 
--- The LINE product id uses the canonical product TSID (was "starter-mug").
+-- The LINE product id uses the canonical product TSID.
 INSERT INTO order_lines (
     order_id,
     line_position,

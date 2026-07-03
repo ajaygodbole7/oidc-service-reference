@@ -29,7 +29,7 @@ JAVA_HOME=$HOME/.sdkman/candidates/java/26-amzn mvn -f pom.xml -pl cart-service 
   mutating routes load the cart and then apply the owner-identity check. A non-owner is reported
   as 404 so cart ids cannot be enumerated.
 - First add-to-cart creates the cart: generate the id server-side, set `owner_sub` to
-  `principal.subject()`, persist. No dynamic provisioning. The client never chooses the id.
+  `principal.subject()`, persist. The client never chooses the id.
 - Ownership is intrinsic data, but the owner column is consulted only in the application service
   for the owner-identity check; there is no `WHERE owner_id = ?` shortcut for a targeted cart.
 - Repositories are Spring Data JDBC over Postgres (the persistence slice is done);
@@ -45,9 +45,8 @@ JAVA_HOME=$HOME/.sdkman/candidates/java/26-amzn mvn -f pom.xml -pl cart-service 
 - `SEC-SPOOFED-IDENTITY-HEADERS`, `SEC-BROWSER-AUTHORIZATION-OVERWRITTEN`, `SEC-NON-COMMERCE-AUD`
   (token-boundary and audience cases exercised on cart routes).
 
-Cart has no relationship/SpiceDB cases: ownership is intrinsic data, proven by the owner-isolation
-case above. (SpiceDB/ReBAC was explored and removed; the prior state is at git tag
-`spicedb-rebac-reference`.)
+Cart ownership is intrinsic data, authorized by the owner-identity check in the application
+service and proven by the owner-isolation case above.
 
 Module tests prove these service-level cases. Live gateway/JWT/browser-token checks remain
 orchestrator-owned.

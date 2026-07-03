@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
  * Boot-time fail-closed guard against shipping a committed dev secret to a non-local profile.
  * order-service seeds dev defaults for its datasource password and the inter-service client secret
  * used to call payment-service; each default carries the marker {@value SecretSentinel#MARKER}
- * (shared via {@link SecretSentinel}). Order-service has no SpiceDB preshared key to guard.
+ * (shared via {@link SecretSentinel}). Order-service guards exactly these two secrets.
  *
  * <p>The guard fails closed: any secret still holding the sentinel aborts boot under
  * <em>any</em> profile that is not an explicit local-dev profile (local/dev/test) — including

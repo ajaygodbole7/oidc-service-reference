@@ -1,8 +1,8 @@
 # Test-only overrides. This file shadows src/main/resources/application.yml on the test classpath,
 # so it must supply every value CartProperties requires. The datasource is provided by the
-# Testcontainers @ServiceConnection. Cart authorizes ownership as intrinsic data (no SpiceDB), so
-# there is no SpiceDB config to bind. The repository tests never call the JWT validator; these
-# values only need to bind.
+# Testcontainers @ServiceConnection. Cart authorizes ownership as intrinsic data (owner-identity on
+# the server-set owner_sub), so the only config to bind here is the OIDC validation inputs. The
+# repository tests never call the JWT validator; these values only need to bind.
 cart:
   oidc:
     issuer-uri: https://issuer.example.test/realms/test

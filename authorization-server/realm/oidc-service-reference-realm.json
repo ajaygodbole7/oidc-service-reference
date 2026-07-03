@@ -263,15 +263,6 @@
       }
     },
     {
-      "name": "catalog:write",
-      "description": "Create or update catalog products (merchant).",
-      "protocol": "openid-connect",
-      "attributes": {
-        "include.in.token.scope": "true",
-        "display.on.consent.screen": "false"
-      }
-    },
-    {
       "name": "orders:read",
       "description": "Read the caller's own orders.",
       "protocol": "openid-connect",

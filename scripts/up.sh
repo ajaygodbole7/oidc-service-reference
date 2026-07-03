@@ -8,7 +8,7 @@ cd "$ROOT"
 # Bring up the local reference stack for development:
 #   - Browser ingress: APISIX (:9080)
 #   - Authorization Server: Keycloak (:8080)
-#   - Internal only: Auth Service, domain services, Valkey, SpiceDB, Postgres
+#   - Internal only: Auth Service, domain services, Valkey, Postgres
 # Afterwards run `pnpm run dev` in frontend/ for the SPA (Vite, :5173).
 #
 # The dev secrets below are the loud CHANGE_BEFORE_DEPLOY sentinels — safe only
@@ -50,7 +50,6 @@ cat <<EOF
   Payment Service           : internal service payment-service:8085
   Order Service             : internal service order-service:8086
   Valkey                    : internal service valkey:6379
-  SpiceDB                   : localhost:50051 (local dev, no TLS)
   Postgres                  : internal service postgres:5432
 
   Next: cd frontend && pnpm run dev  ->  http://127.0.0.1:5173

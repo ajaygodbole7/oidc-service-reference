@@ -23,7 +23,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Gate 2 of the four-gate ladder: validates the gateway-injected service JWT and maps it to
+ * Gate 2 of the three-gate ladder: validates the gateway-injected service JWT and maps it to
  * a {@link CommercePrincipal}.
  *
  * <p>Hardened the way {@code oidc-reference} learned the hard way, with the checks kept
@@ -56,7 +56,7 @@ import org.jspecify.annotations.Nullable;
  * non-array value yields no extra authorities (never a wildcard grant).
  *
  * <p>Uses focused Nimbus JOSE rather than Spring OAuth2 Resource Server auto-configuration,
- * so the four gates stay visible in service code.
+ * so the three gates stay visible in service code.
  */
 public final class CommerceJwtValidator implements TokenValidator {
 

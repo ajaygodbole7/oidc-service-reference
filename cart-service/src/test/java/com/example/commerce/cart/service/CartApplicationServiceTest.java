@@ -24,8 +24,8 @@ import org.springframework.dao.DuplicateKeyException;
 /**
  * Cart authorizes ownership as intrinsic data: gate 3 is the {@code cart:read}/{@code cart:write}
  * scope check, then an owner-identity check ({@code cart.ownerSub == token subject}) in the
- * application service. There is no SpiceDB resource gate and no relationship provisioning; a
- * non-owner is reported as 404 so cart ids cannot be enumerated (mirrors order-service).
+ * application service. Access is authorized by the intrinsic owner_sub check in the application
+ * service; a non-owner is reported as 404 so cart ids cannot be enumerated (mirrors order-service).
  */
 class CartApplicationServiceTest {
 

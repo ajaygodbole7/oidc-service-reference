@@ -52,9 +52,10 @@ frontend shell, test harness), then add domain services + resource authorization
   to a *targeted* resource outside the application service's owner-identity check; an
   identity-scoped self-list (`owner_sub = authenticated subject`, subject from the validated token)
   is scoped retrieval, not authorization.
-- **SpiceDB / ReBAC was explored and removed** (relatability to Entra/Okta/Auth0/Cognito
-  group-based RBAC won out over a Zanzibar relationship store for this reference). The prior
-  four-gate / SpiceDB state is at git tag `spicedb-rebac-reference`.
+- **No relationship/authorization store.** Coarse RBAC (scopes/roles conferred by IdP group
+  membership) plus intrinsic ownership (a server-set `owner_sub` checked in the application
+  service) is the whole authorization model. Do not introduce an external relationship or
+  authorization engine — ownership is intrinsic data, not a relationship to store and query.
 - **S2S = client-credentials + structured command** (order→payment), separate
   `payment-service` audience. Payment authorizes the *caller* and trusts `userSub` as data;
   RFC 8693 token exchange is the documented future upgrade for cryptographic user provenance.
@@ -317,8 +318,7 @@ untagged entries are host-wide and stay here.
   `realm_access.roles` locally; Entra/Okta/Auth0/Cognito map the same way). Catalog writes are
   gated by the `catalog:write` capability at gate 3 (conferred by the merchant group) - there is
   no per-resource check. Cart and order check their intrinsic `owner_sub` in the application
-  service (non-owner 404). SpiceDB/ReBAC was explored and removed; the prior state is at git tag
-  `spicedb-rebac-reference`.
+  service (non-owner 404).
 
 ## Pointers
 - `PLAN.md` — the build spec (architecture, three-gate ladder, roles via group membership,

@@ -14,9 +14,11 @@ import org.springframework.validation.annotation.Validated;
  * {@link OrderConfig}. Validation fails the context at boot if a required value is missing, so a
  * misconfigured deploy never starts serving instead of failing the first request.
  *
- * <p>Order-service has no SpiceDB configuration: order ownership is intrinsic (owner-identity check)
- * and checkout resolves the caller's own cart by subject, so there is no resource-authorization
- * client to point at SpiceDB. The preshared-key fail-closed teaching lives in catalog-service.
+ * <p>Order-service's configuration is exactly its OIDC token-validation settings and its
+ * service-to-service payment client (datasource plus payment client secret). Order ownership is
+ * intrinsic (an owner-identity check in the application service) and checkout resolves the caller's
+ * own cart by subject, so no external resource-authorization client is configured here. The
+ * preshared-key fail-closed teaching lives in catalog-service.
  */
 @ConfigurationProperties("order")
 @Validated

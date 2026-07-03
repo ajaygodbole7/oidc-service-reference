@@ -37,13 +37,13 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
  * {@code GET /api/carts/{cartId}} (reported as 404 so ids cannot be enumerated), a remove of a
  * product not in the cart on {@code DELETE /api/cart/items/{productId}}, and bean-validation
  * failures on {@code POST /api/cart/items}. Cart ownership is intrinsic (owner-identity on
- * {@code owner_sub}); there is no SpiceDB resource check. Each asserts the full problem shape
+ * {@code owner_sub}), checked in the application service. Each asserts the full problem shape
  * (status, content-type, type, title, detail, errorCode) and that no owner/exception internals
  * leak into the body.
  */
 class CartEndpointErrorProblemTest {
 
-  // ---- GET /api/carts/{cartId} : non-owner -> 404 (owner-identity, not a SpiceDB deny)
+  // ---- GET /api/carts/{cartId} : non-owner -> 404 (owner-identity check)
 
   @Test
   void get_other_users_cart_when_not_owner_returns_rfc9457_404_without_owner_leak() throws Exception {

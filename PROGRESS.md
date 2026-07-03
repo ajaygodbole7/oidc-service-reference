@@ -1730,3 +1730,21 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   failed (the one 409 was a stale `merchant-live-product` SKU from the prior run, re-confirmed clean
   3/3 after clearing it). Env: JAVA_HOME=~/.sdkman/candidates/java/26.0.1-amzn,
   DOCKER_HOST=unix://$HOME/.orbstack/run/docker.sock, node v22.22.3. Committed; stack torn down.
+- 2026-07-03 later — Claude — cold-read sweep (commit `1bed879`, after docs-polish `ae7dc61`): made
+  every committed file read as if the current design always existed — all SpiceDB/ReBAC/Zanzibar/
+  authzed/four-gate/gate-4/git-tag/removal-changelog references now live ONLY in PROGRESS.md
+  (verified: zero matches elsewhere). Rewrote comments/docstrings across cart/order/payment,
+  commerce-security-common, frontend checkout specs, smoke.sh, verify-architecture.sh, up.sh, and
+  module AGENTS.md; rewrote the AGENTS.md/PLAN.md locked-decision archaeology as positive
+  current-state. Fixed two stale gates that had been silently failing `verify-all.sh`: the
+  HARNESS-PIN-AUTHZED-JAVA pin (removed, plus the grpc/guava/error_prone convergence pins that
+  existed only for that client — enforcer stays green), and smoke.sh asserting catalog:write is a
+  client scope (it is a /merchants-group realm role — swapped to realm-role+group assertions and
+  dropped the orphan catalog:write clientScope from the realm). GlobalExceptionHandlerTest's
+  masked-trace case reframed off the SpiceDB/zedtoken DecisionTrace. GOTCHA: editing a comment in
+  `V1__create_orders.sql` changed its Flyway checksum, so order-service failed to boot against the
+  persisted `order_db` (checksum mismatch) — resolved with `docker compose down -v` + fresh up
+  (fresh volumes re-apply V1). Full battery watched-green: `verify-all.sh` EXIT 0 (reactor all
+  modules + enforcer + static + smoke + architecture); `verify-live-all.sh` EXIT 0 (cart 5/5,
+  catalog 3/3, payment 3, checkout 2); browser E2E 12 passed / 0 failed (2 scenario-gated skips
+  covered by the SEC harness). Stack torn down.
