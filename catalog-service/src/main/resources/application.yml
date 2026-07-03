@@ -36,3 +36,8 @@ catalog:
     issuer-uri: ${CATALOG_OIDC_ISSUER_URI:http://localhost:8080/realms/oidc-service-reference}
     audience: ${CATALOG_OIDC_AUDIENCE:commerce-api}
     jwks-uri: ${CATALOG_OIDC_JWKS_URI:http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/certs}
+    # Provider-agnostic path to the caller's roles/groups array in the access token. Keycloak
+    # emits realm roles at realm_access.roles; other IdPs differ (Entra roles/groups, Okta groups,
+    # Cognito cognito:groups, Auth0 a namespaced claim). The merchant catalog:write capability
+    # arrives here via /merchants group membership, so a swap is one property, no code change.
+    roles-claim-path: ${CATALOG_OIDC_ROLES_CLAIM_PATH:realm_access.roles}

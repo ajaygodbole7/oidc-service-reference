@@ -17,6 +17,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -33,6 +34,7 @@ class CommerceJwtValidatorTest {
 
   private static RSAKey signingKey;
   private static RSAKey attackerKey;
+  private static JWKSource<SecurityContext> jwks;
   private static CommerceJwtValidator validator;
 
   @BeforeAll
@@ -40,7 +42,8 @@ class CommerceJwtValidatorTest {
     signingKey = new RSAKeyGenerator(2048).keyID("k1").generate();
     // Same kid, different key — exercises the bad-signature / kid-swap path.
     attackerKey = new RSAKeyGenerator(2048).keyID("k1").generate();
-    JWKSource<SecurityContext> jwks = new ImmutableJWKSet<>(new JWKSet(signingKey.toPublicJWK()));
+    jwks = new ImmutableJWKSet<>(new JWKSet(signingKey.toPublicJWK()));
+    // Default constructor uses the Keycloak realm_access.roles path.
     validator = new CommerceJwtValidator(ISSUER, AUDIENCE, jwks);
   }
 
@@ -111,6 +114,59 @@ class CommerceJwtValidatorTest {
     String token = sign(signingKey, JOSEObjectType.JWT,
         base().audience(List.of(AUDIENCE, "other-api")).claim("azp", "commerce-bff").build());
     assertThat(validator.validate(token).subject()).isEqualTo("alice");
+  }
+
+  @Test
+  void merges_roles_from_configured_nested_claim_path_into_authorities() throws Exception {
+    // The merchant capability arrives as an IdP group -> realm role -> realm_access.roles
+    // array, NOT as an OAuth scope. It must satisfy the same gate-3 hasScope() check.
+    JWTClaimsSet claims = new JWTClaimsSet.Builder()
+        .issuer(ISSUER)
+        .audience(AUDIENCE)
+        .subject("merchant")
+        .claim("scope", "openid api.read")
+        .claim("realm_access", Map.of("roles", List.of("user", "catalog:write")))
+        .issueTime(new Date())
+        .expirationTime(new Date(System.currentTimeMillis() + 300_000))
+        .build();
+    CommercePrincipal principal = validator.validate(sign(signingKey, JOSEObjectType.JWT, claims));
+
+    assertThat(principal.hasScope("catalog:write")).isTrue();
+    // scope-claim authorities and role-claim authorities land in the same set.
+    assertThat(principal.scopes())
+        .containsExactlyInAnyOrder("openid", "api.read", "user", "catalog:write");
+  }
+
+  @Test
+  void blank_roles_claim_path_yields_no_extra_authorities() throws Exception {
+    // Fail-safe: a disabled path never contributes authorities, even if the claim is present.
+    CommerceJwtValidator noRoles = new CommerceJwtValidator(ISSUER, AUDIENCE, jwks, "  ");
+    JWTClaimsSet claims = base()
+        .claim("realm_access", Map.of("roles", List.of("catalog:write")))
+        .build();
+    CommercePrincipal principal = noRoles.validate(sign(signingKey, JOSEObjectType.JWT, claims));
+
+    assertThat(principal.hasScope("catalog:write")).isFalse();
+    assertThat(principal.scopes()).containsExactlyInAnyOrder("cart:read", "cart:write");
+  }
+
+  @Test
+  void missing_roles_claim_yields_only_scope_authorities() throws Exception {
+    // Configured path but no such claim in the token: scopes only, no wildcard grant.
+    CommercePrincipal principal =
+        validator.validate(sign(signingKey, JOSEObjectType.JWT, base().build()));
+    assertThat(principal.scopes()).containsExactlyInAnyOrder("cart:read", "cart:write");
+  }
+
+  @Test
+  void custom_flat_roles_claim_path_supported_for_other_idps() throws Exception {
+    // Okta/Entra put groups at a top-level "groups" array; one property, no code change.
+    CommerceJwtValidator oktaShape = new CommerceJwtValidator(ISSUER, AUDIENCE, jwks, "groups");
+    JWTClaimsSet claims = base()
+        .claim("groups", List.of("catalog:write"))
+        .build();
+    CommercePrincipal principal = oktaShape.validate(sign(signingKey, JOSEObjectType.JWT, claims));
+    assertThat(principal.hasScope("catalog:write")).isTrue();
   }
 
   // --- helpers ---

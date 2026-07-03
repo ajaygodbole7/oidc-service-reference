@@ -3,10 +3,10 @@
 ## What this is
 - **teaching reference**: `oidc-service-reference` takes the BFF/OIDC foundation proven
 in `oidc-reference` and hardens it inside a real-world business app — Postgres
-persistence, a real frontend stack, real domain services, and SpiceDB resource
-authorization. 
+persistence, a real frontend stack, real domain services, and coarse RBAC plus
+intrinsic-ownership resource authorization.
 - A developer building catalog/cart/checkout features never handles tokens or
-re-solves security; the copied BFF front-door and four-gate ladder carry it invisibly.
+re-solves security; the copied BFF front-door and three-gate ladder carry it invisibly.
 - The build spec is **`PLAN.md` — read it first.** Nothing is built yet; `PLAN.md` is the
 contract, this file is how to work.
 - Sibling repo to **`../oidc-reference`**, which proves the browser-token boundary through
@@ -21,46 +21,47 @@ frontend shell, test harness), then add domain services + resource authorization
   contact with real frontend, real persistence, and real domain workflows.
 - **Lead with the business app** (catalog / cart / checkout / order history / merchant
   catalog management). Security is the *invisible platform* underneath, not the UI.
-- **Security as platform = the four-gate ladder:** gateway session → service JWT
-  (`aud=commerce-api`) → coarse scope/role → fine resource check. The teaching insight is
-  **one authorization decision point, three homes for a fact:** RBAC/coarse capability lives in
-  the JWT scopes; ReBAC/relationship lives in **SpiceDB** and is used **only where access is
-  genuinely relational (store management / catalog writes)**; intrinsic ownership (cart, order)
-  is a server-set `owner_sub` data attribute checked in the application service. ReBAC earns its
-  cost only for real grants, so SpiceDB is deliberately narrow, not the whole story.
+- **Security as platform = the three-gate ladder:** gateway session → service JWT
+  (`aud=commerce-api`) → coarse scope/role. The teaching insight is **one authorization decision
+  point, two homes for a fact:** RBAC/coarse capability lives in the token as scopes/roles,
+  conferred by **IdP group membership** and read from a configurable claim path (provider-agnostic:
+  Entra/Okta/Auth0/Cognito/Keycloak); intrinsic ownership (cart, order) is a server-set `owner_sub`
+  data attribute checked in the application service (non-owner 404). Catalog writes need only the
+  `catalog:write` capability (conferred by the merchant group) at gate 3 - no per-resource check.
 
 ## Locked decisions — don't re-litigate (detail in `PLAN.md`)
 - **Token:** minted once at login (Keycloak), single `commerce-api` audience, BFF holds it
   server-side, gateway injects it (phantom token). **No per-hop token exchange, no
   resolve-time `resource` param** — reuse `oidc-reference`'s token model.
-- **Least privilege = scopes/roles in the JWT (coarse) + SpiceDB ReBAC (fine).**
-- **ReBAC = SpiceDB** behind an `AuthorizationClient` adapter; **per-request `Check`,
-  fail-closed**, `fully_consistent` (so relationship revocation is immediate). SpiceDB runs on a
-  **persistent Postgres datastore** (`spicedb_db`, migrated by a one-shot `spicedb-migrate`
-  service), so relationships survive restarts (no reseed).
-  **SpiceDB is used in EXACTLY ONE place: catalog store management (`store#manager` -> `manage`),
-  the one genuinely relational access — "who may act on this store" is a grant (decided
-  2026-07-01, extended to cart 2026-07-02).** Both **cart AND order are intrinsic-ownership data**,
-  NOT SpiceDB relationships: each carries a server-set `owner_sub` (single-holder, immutable, equal
-  to the authenticated token subject), and access is authorized by the coarse
-  `cart:*`/`orders:*` scope plus an owner-identity check (`resource.owner_sub == token subject`)
-  in the application service. A non-owner reading/modifying/cancelling a specific cart or order
-  gets **404** (no enumeration). Cart is created on first add with `owner_sub` set to the caller —
-  **no SpiceDB relationship write, no dynamic provisioning**. Rationale: ownership is intrinsic to
-  the resource, so materializing a per-cart/per-order owner tuple would duplicate the `owner_sub`
-  column and, at millions of rows, mean millions of duplicated tuples plus a dual-write on every
-  create. This supersedes the brief LookupResources/Zookie experiment (reverted) and the earlier
-  cart-in-SpiceDB / dynamic-provisioning design. The "no `WHERE owner_id` shortcut" rule is
-  refined: no owner predicate may decide access to a *targeted* resource outside the application
-  service's owner-identity check; an identity-scoped self-list (`owner_sub = authenticated
-  subject`, subject from the validated token) is scoped retrieval, not authorization.
+- **Least privilege = scopes/roles in the token (coarse RBAC) + intrinsic owner-identity (fine).**
+- **Roles via IdP group membership.** Roles/capabilities are conferred by **IdP group membership**
+  (a user in the `merchants` group gets the `catalog:write` capability in the token), carried in
+  the token, and read from a **configurable claim path** so the same code maps across providers
+  (Entra `roles`/`groups`, Okta `groups`, Auth0 permissions/namespaced, Cognito `cognito:groups`,
+  Keycloak `realm_access.roles`). Branch on standard OIDC claims, never the brand; Keycloak is the
+  local stand-in.
+- **Catalog writes are gated by capability alone** at gate 3: `catalog:write` (from the merchant
+  group). No per-resource check. Both **cart AND order are intrinsic-ownership data**: each carries
+  a server-set `owner_sub` (single-holder, immutable, equal to the authenticated token subject),
+  and access is authorized by the coarse `cart:*`/`orders:*` scope plus an owner-identity check
+  (`resource.owner_sub == token subject`) in the application service. A non-owner
+  reading/modifying/cancelling a specific cart or order gets **404** (no enumeration). Cart is
+  created on first add with `owner_sub` set to the caller - no dynamic provisioning. Rationale:
+  ownership is intrinsic to the resource, checked as a data attribute, so no separate relationship
+  store is needed. The "no `WHERE owner_id` shortcut" rule: no owner predicate may decide access
+  to a *targeted* resource outside the application service's owner-identity check; an
+  identity-scoped self-list (`owner_sub = authenticated subject`, subject from the validated token)
+  is scoped retrieval, not authorization.
+- **SpiceDB / ReBAC was explored and removed** (relatability to Entra/Okta/Auth0/Cognito
+  group-based RBAC won out over a Zanzibar relationship store for this reference). The prior
+  four-gate / SpiceDB state is at git tag `spicedb-rebac-reference`.
 - **S2S = client-credentials + structured command** (order→payment), separate
   `payment-service` audience. Payment authorizes the *caller* and trusts `userSub` as data;
   RFC 8693 token exchange is the documented future upgrade for cryptographic user provenance.
 - **Stack = Java 26 / Spring Boot 4.1.0**, all services. Two small shared modules, each
-  **just enough, NOT a framework**: `commerce-security-common` (five primitives:
-  `CommercePrincipal`, JWT validator, `ScopeAuthorizer`, `ResourceAuthorizer`,
-  `DecisionTrace`) and `commerce-web-starter` (auto-configured web cross-cutting:
+  **just enough, NOT a framework**: `commerce-security-common` (four primitives:
+  `CommercePrincipal`, JWT validator, `ScopeAuthorizer`, `DecisionTrace`) and
+  `commerce-web-starter` (auto-configured web cross-cutting:
   one RFC 9457 `GlobalExceptionHandler` over a sealed `ApiException` hierarchy,
   `TsidGenerator`, keyset `CursorPaginator` + `Page`, `TraceIdFilter`). All four services
   depend on the web starter; per-service `RestExceptionHandler` is gone and domain
@@ -75,7 +76,8 @@ frontend shell, test harness), then add domain services + resource authorization
   services become persistent.
 - **Substrate = Docker Compose.** Prod-only infra (mTLS/SPIFFE, mesh, event bus, k8s,
   multi-region) is **documented hardening, not built.**
-- Keycloak local = PingFederate stand-in; Cognito = documented scope-profile adapter.
+- Keycloak local = PingFederate stand-in; Cognito/Entra/Okta/Auth0 = documented scope-profile
+  adapter (roles via group membership -> configurable claim path).
 - **Conventions (all from `commerce-web-starter`, do not re-implement per service):**
   errors are RFC 9457 `application/problem+json` from one `GlobalExceptionHandler` over
   the sealed `ApiException` hierarchy (404/409/422/400/503); storage ids are 13-char
@@ -84,13 +86,13 @@ frontend shell, test harness), then add domain services + resource authorization
   returning items + `nextCursor`).
 - **Optimistic locking.** Cart/order/payment aggregates carry `@Version`; concurrent writes
   surface as 409.
-- **Config = typed validated `@ConfigurationProperties` per service.** The SpiceDB preshared
-  key has NO default: a missing `*_SPICEDB_PRESHARED_KEY` fails closed at boot (proven by
-  cart + order), never a placeholder.
+- **Config = typed validated `@ConfigurationProperties` per service.** Secrets with no safe
+  default fail closed at boot rather than shipping a placeholder (the same pattern the
+  `SecretSentinelValidator` enforces for sentinel secrets on a non-loopback bind).
 
 ## How to build (`PLAN.md` → "Build sequence")
-Vertical slice first: scaffold the BFF front-door + SpiceDB + `commerce-security-common`,
-then the **cart business flow end-to-end through all four gates** + the Security Trace +
+Vertical slice first: scaffold the BFF front-door + `commerce-security-common`,
+then the **cart business flow end-to-end through all three gates** + the Security Trace +
 its verification cases, then catalog, then checkout/order/payment, then the full
 security-verification suite. Prove the ladder once on one feature before replicating.
 
@@ -150,11 +152,11 @@ must prove the reusable pattern once, then fan out service work by default.
 
 Sequential foundation:
 1. Scaffold the BFF front-door and baseline harness.
-2. Add the authorization substrate and `commerce-security-common`.
+2. Add `commerce-security-common` (JWT validation + `ScopeAuthorizer`).
 3. Build the cart vertical slice as the template for JWT validation, scope checks, the
-   owner-identity resource check (cart ownership is intrinsic, not SpiceDB), trace evidence,
-   architecture checks, and no-browser-token proof. The catalog slice is the template for the
-   SpiceDB `ResourceAuthorizer` gate (store management is the one relational case).
+   owner-identity resource check (cart ownership is intrinsic), trace evidence, architecture
+   checks, and no-browser-token proof. The catalog slice is the template for a capability-only
+   write gate (`catalog:write` conferred by the merchant group, checked at gate 3).
 
 After the cart slice is green, parallel fan-out is the default:
 - **Catalog agent:** owns `services/catalog-service` and catalog UI/API integration.
@@ -170,8 +172,8 @@ After the cart slice is green, parallel fan-out is the default:
 Parallel-agent rules:
 - Each subagent gets an explicit write scope and must not edit shared contracts unless the
   orchestrator approves the change.
-- Shared contracts include `commerce-security-common`, SpiceDB schema, Keycloak realm,
-  gateway routes, API endpoint shapes, `SEC-*` IDs, and harness output format.
+- Shared contracts include `commerce-security-common`, the Keycloak realm (groups/roles and the
+  claim path), gateway routes, API endpoint shapes, `SEC-*` IDs, and harness output format.
 - Subagents return summaries with changed files, verifier output, risks, and blockers.
 - Subagents do not mark slices done and do not update `PROGRESS.md` independently.
 - The orchestrator owns integration, conflict resolution, final `verify-all.sh`, and the
@@ -185,18 +187,20 @@ Every slice must preserve these:
 - **Gateway is not business authz:** APISIX resolves sessions, strips unsafe headers,
   injects bearer, validates CSRF, and routes. It does not decide cart/order/catalog
   ownership.
-- **Service gates stay explicit:** service JWT validation, scope checks, and the fine resource
-  check remain separate gates. The resource check is a SpiceDB `store:main#manage` `Check` for
-  catalog writes, and an in-service owner-identity check for cart and order.
-- **Resource authorization stays near the domain:** application services orchestrate
-  scope/resource checks; domain objects own business invariants; controllers stay thin.
-- **Fail closed:** missing/invalid tokens, unknown routes, SpiceDB outages, bad
-  relationships, and validation failures deny by default.
-- **Provider agnostic:** branch on standard OIDC concepts (`iss`, `aud`, scopes, claims,
-  discovery), never provider brand.
-- **The application service is the fine authz authority:** for catalog it delegates to SpiceDB via
-  `ResourceAuthorizer`, and no Postgres column replaces that check; for cart and order it makes an
-  owner-identity check against the intrinsic `owner_sub`. No `WHERE owner_id = ?` shortcut decides
+- **Service gates stay explicit:** service JWT validation and scope/role checks remain separate
+  gates. Catalog writes are gated by the `catalog:write` capability at gate 3; cart and order add
+  an in-service owner-identity check.
+- **Resource authorization stays near the domain:** application services orchestrate the scope
+  check and the owner-identity check; domain objects own business invariants; controllers stay
+  thin.
+- **Fail closed:** missing/invalid tokens, unknown routes, missing capabilities, and validation
+  failures deny by default.
+- **Provider agnostic:** branch on standard OIDC concepts (`iss`, `aud`, scopes, roles/groups
+  claims, discovery), never provider brand. Roles come from IdP group membership via a
+  configurable claim path.
+- **The application service is the authz authority:** for catalog the `catalog:write` capability
+  is the whole check; for cart and order it makes an owner-identity check against the intrinsic
+  `owner_sub`, and no Postgres column replaces that check. No `WHERE owner_id = ?` shortcut decides
   access to a *targeted* resource; an identity-scoped self-list (subject from the validated token)
   is scoped retrieval, not authorization.
 - **Harness evidence stays in the harness:** use stable check IDs with purpose/command/
@@ -208,7 +212,7 @@ Every slice must preserve these:
 
 Future harness scripts are deferred until scaffold, compose, and `verify-all.sh` exist:
 - `scripts/agent-init.sh`: idempotent stack startup, service-health summaries for
-  Keycloak, APISIX, Valkey, SpiceDB, and Postgres, plus SpiceDB schema/seed.
+  Keycloak, APISIX, Valkey, and Postgres.
 - `scripts/agent-loop.sh`: bounded loop around `${AGENT_CMD}`, verifier execution,
   red/green progress updates, and iteration cap.
 
@@ -241,7 +245,7 @@ Root AGENTS.md owns the shared invariants, build method, and hard rules. This fi
 only what is specific to <module>; it does not restate them.
 
 ## What this is
-<one line> — gate(s) in the four-gate ladder it owns or exercises: <...>.
+<one line> — gate(s) in the three-gate ladder it owns or exercises: <...>.
 
 ## Build & test (this module)
 <commands — e.g. `cd <module> && ./mvnw clean test` + ArchUnit gate; or vitest + eslint
@@ -249,7 +253,8 @@ only what is specific to <module>; it does not restate them.
 
 ## Boundary rules
 <module-specific only — e.g. validators live here not in services; controllers thin,
-application services orchestrate the ladder; ResourceAuthorizer called at the boundary>
+application services orchestrate the ladder; ScopeAuthorizer and the owner-identity check
+called at the boundary>
 
 ## Security contract / SEC-* cases proven here
 <the SEC-* IDs this module proves live>
@@ -267,14 +272,15 @@ Plus a sibling `CLAUDE.md` containing only `@AGENTS.md`.
   the `id_token` never reaches browser JS, storage, SPA-readable JSON, SPA-visible cookies,
   or app logs — only the server's logout→IdP redirect may carry `id_token_hint`. The live
   e2e (`assertNoBrowserTokens`) asserts it; preserve it.
-- **Fail closed.** New error/validation paths deny by default (SpiceDB unavailable → deny;
+- **Fail closed.** New error/validation paths deny by default (missing capability → deny;
   unknown route → deny; missing/invalid token → deny). Mirror `SecurityAudit` for new outcomes.
 - **Resource authz lives near the domain.** Services are not anemic controllers — the
   domain owns invariants. Controllers are adapters; application services orchestrate the
   ladder; infrastructure hides persistence/authz clients. Keep it proportionate, not ceremony.
 - **Provider-agnostic code; provider specifics in config.** Branch on standard OIDC
-  (`iss`/`aud`/scopes/claim paths/discovery), never on the provider brand.
-- **Don't fight the infra.** APISIX, Compose, Keycloak, Valkey, Postgres, SpiceDB are swappable
+  (`iss`/`aud`/scopes/roles-or-groups claim path/discovery), never on the provider brand. Roles
+  come from IdP group membership via a configurable claim path.
+- **Don't fight the infra.** APISIX, Compose, Keycloak, Valkey, Postgres are swappable
   deployment details. Connection pooling, HA, mesh, observability, supply-chain pinning are
   **production-hardening** — disclose them in `docs/production-hardening.md`, don't bake
   them into the reference default.
@@ -286,7 +292,7 @@ commit the slice locally (code + the accepted `PROGRESS.md`) and tear down the s
 (`scripts/down.sh`) to reclaim disk — no need to ask each time. **Never push** without the
 human asking.
 
-## Local-environment gotchas (same stack as `oidc-reference`; SpiceDB is the new piece)
+## Local-environment gotchas (same stack as `oidc-reference`)
 Entries tagged `[→ <module>]` relocate to that module's `AGENTS.md` when the module is scaffolded;
 untagged entries are host-wide and stay here.
 
@@ -306,17 +312,16 @@ untagged entries are host-wide and stay here.
   re-check multi-aud `azp` and JWS `typ` acceptance (`JWT` + `at+JWT`) — those live in
   library defaults that moved silently on the 4.1.0 GA bump in `oidc-reference`. Keep them
   enforced explicitly in code, not delegated to a default chain.
-- `[→ commerce-security-common + catalog-service]` SpiceDB is new here and used in exactly one
-  place: the catalog store-management gate. The catalog application service uses
-  `ResourceAuthorizer`; the `AuthorizationClient` adapter hides the SpiceDB SDK (don't scatter SDK
-  calls through controllers), runs a per-request `store:main#manage` `Check` read
-  `fully_consistent` (so removing `store:main#manager` denies immediately), and proves fail-closed
-  when unavailable. Cart and order do NOT call SpiceDB: their intrinsic `owner_sub` is checked in
-  the application service, so there is no relationship write, no `LookupResources`, and no ZedToken
-  bookkeeping (the earlier list/Zookie experiment was reverted).
+- `[→ commerce-security-common + catalog-service]` Roles/capabilities come from IdP group
+  membership, carried in the token, and read from a configurable claim path (Keycloak
+  `realm_access.roles` locally; Entra/Okta/Auth0/Cognito map the same way). Catalog writes are
+  gated by the `catalog:write` capability at gate 3 (conferred by the merchant group) - there is
+  no per-resource check. Cart and order check their intrinsic `owner_sub` in the application
+  service (non-owner 404). SpiceDB/ReBAC was explored and removed; the prior state is at git tag
+  `spicedb-rebac-reference`.
 
 ## Pointers
-- `PLAN.md` — the build spec (architecture, four-gate ladder, SpiceDB schema, services,
-  security-verification, build sequence).
+- `PLAN.md` — the build spec (architecture, three-gate ladder, roles via group membership,
+  services, security-verification, build sequence).
 - `../oidc-reference` — copy/adapt the BFF front-door + test harness from here; it's the
   proven base this repo extends.

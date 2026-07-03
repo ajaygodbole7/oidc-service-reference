@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Drives the advice through a real MVC dispatch (standalone MockMvc + setControllerAdvice, matching
  * the repo's web-test convention) against a throwing controller. Asserts the problem-detail shape,
- * every status-family mapping, the security scrub (no SpiceDB trace / token text in the body), and
+ * every status-family mapping, the security scrub (no decision trace / token text in the body), and
  * the traceId extension sourced from MDC.
  */
 class GlobalExceptionHandlerTest {
@@ -85,7 +85,7 @@ class GlobalExceptionHandlerTest {
         .andExpect(jsonPath("$.errorCode").value("PAYMENT_GATEWAY_DOWN"));
   }
 
-  // ---- security scrub: status correct, but NO SpiceDB trace / token text in the body
+  // ---- security scrub: status correct, but NO decision trace / token text in the body
 
   @Test
   void authorizationDenied_403_safeMessageEchoed_traceScrubbed() throws Exception {

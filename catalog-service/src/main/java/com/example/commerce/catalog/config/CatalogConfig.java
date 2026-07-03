@@ -30,7 +30,8 @@ class CatalogConfig {
   @Bean
   CommerceJwtValidator commerceJwtValidator(CatalogProperties properties) {
     CatalogProperties.Oidc oidc = properties.getOidc();
-    return CommerceJwtValidator.fromJwksUri(oidc.issuerUri(), oidc.audience(), oidc.jwksUri());
+    return CommerceJwtValidator.fromJwksUri(
+        oidc.issuerUri(), oidc.audience(), oidc.jwksUri(), oidc.rolesClaimPath());
   }
 
   @Bean

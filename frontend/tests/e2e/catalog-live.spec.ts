@@ -63,13 +63,13 @@ test("SEC-CATALOG-ANONYMOUS-READ-ONLY: anonymous can read but cannot write", asy
   expect(anonWrite.body).not.toMatch(TOKEN_MATERIAL_RE);
 });
 
-test("SEC-CATALOG-ANONYMOUS-READ-ONLY: authenticated non-merchant write denied by the resource gate", async ({
+test("SEC-CATALOG-ANONYMOUS-READ-ONLY: authenticated non-merchant write denied at the scope gate", async ({
   page
 }) => {
   test.skip(process.env.E2E_FULL_STACK !== "1", "requires live local stack");
 
-  // alice carries the catalog:write scope (gate 3) but has no store:main#manage
-  // relationship in SpiceDB, so gate 4 must deny the write.
+  // alice authenticates but is not a merchant, so her token lacks the catalog:write
+  // scope. The write is denied at the scope gate (missing catalog:write), 403.
   await loginAs(page, "alice");
   const csrf = await csrfHeaders(page);
 
@@ -82,7 +82,7 @@ test("SEC-CATALOG-ANONYMOUS-READ-ONLY: authenticated non-merchant write denied b
   expect(write.body).not.toMatch(TOKEN_MATERIAL_RE);
 });
 
-test("SEC-CATALOG-ANONYMOUS-READ-ONLY: merchant write succeeds with scope + store:main#manage", async ({
+test("SEC-CATALOG-ANONYMOUS-READ-ONLY: merchant write succeeds with the catalog:write scope", async ({
   page
 }) => {
   test.skip(process.env.E2E_FULL_STACK !== "1", "requires live local stack");
@@ -106,82 +106,4 @@ test("SEC-CATALOG-ANONYMOUS-READ-ONLY: merchant write succeeds with scope + stor
   const created = await apiFetch(page, `/api/catalog/products/${mintedId}`);
   expect(created.status).toBe(200);
   expect(created.body).not.toMatch(TOKEN_MATERIAL_RE);
-});
-
-// The two ReBAC gate-4 proofs below relocated here from the old cart battery, because
-// SpiceDB now governs ONLY catalog store management. The infra manipulation (stopping
-// SpiceDB, deleting/restoring the store:main#manager relationship over the SpiceDB HTTP
-// API) is driven by the bash harness, which then runs the matching scenario here; the
-// browser only issues the merchant write and asserts how gate 4 fails/recovers.
-
-test("SEC-SPICEDB-UNAVAILABLE: a catalog write fails closed when SpiceDB is unavailable", async ({
-  page
-}) => {
-  test.skip(
-    process.env.CATALOG_SECURITY_SCENARIO !== "spicedb-unavailable",
-    "requires SpiceDB stopped by the live harness"
-  );
-
-  await loginAs(page, "merchant");
-  const csrf = await csrfHeaders(page);
-
-  // SpiceDB is down, so the resource gate cannot reach the authority. The write must deny
-  // by default (fail-closed), never proceed on a missing decision. The application service
-  // maps the unavailable authority to a denial (403 Forbidden) whose body carries the
-  // "authorization unavailable" reason; the product is not created.
-  const write = await apiFetch(page, "/api/catalog/products", {
-    method: "POST",
-    headers: { ...csrf, "Content-Type": "application/json" },
-    body: newProductBody("spicedb-unavailable-should-fail")
-  });
-  expect(write.status).toBe(403);
-  expect(write.body).toContain("authorization unavailable");
-  expect(write.body).not.toMatch(TOKEN_MATERIAL_RE);
-});
-
-test("SEC-RELATIONSHIP-REMOVAL-IMMEDIATE: removing store:main#manager denies the very next merchant write", async ({
-  page
-}) => {
-  test.skip(
-    process.env.CATALOG_SECURITY_SCENARIO !== "relationship-removed",
-    "requires the harness to have deleted store:main#manager@user:merchant"
-  );
-
-  await loginAs(page, "merchant");
-  const csrf = await csrfHeaders(page);
-
-  // The harness deleted the merchant's store manager relationship immediately before this
-  // case. Because the resource check runs fully_consistent, the revocation takes effect on
-  // the very next request: the merchant still carries catalog:write (gate 3) but no longer
-  // manages the store (gate 4), so the write is denied 403 with no product created.
-  const write = await apiFetch(page, "/api/catalog/products", {
-    method: "POST",
-    headers: { ...csrf, "Content-Type": "application/json" },
-    body: newProductBody("relationship-removed-should-fail")
-  });
-  expect(write.status).toBe(403);
-  expect(write.body).not.toMatch(TOKEN_MATERIAL_RE);
-});
-
-test("SEC-RELATIONSHIP-REMOVAL-IMMEDIATE: restoring store:main#manager lets the merchant write again", async ({
-  page
-}) => {
-  test.skip(
-    process.env.CATALOG_SECURITY_SCENARIO !== "relationship-restored",
-    "requires the harness to have re-written store:main#manager@user:merchant"
-  );
-
-  await loginAs(page, "merchant");
-  const csrf = await csrfHeaders(page);
-
-  // The harness re-wrote the store manager relationship (OPERATION_TOUCH). With gate 4
-  // satisfied again, the merchant write succeeds (201) — proving the removal above was the
-  // relationship, not a stuck deny.
-  const write = await apiFetch(page, "/api/catalog/products", {
-    method: "POST",
-    headers: { ...csrf, "Content-Type": "application/json" },
-    body: newProductBody("relationship-restored-should-pass")
-  });
-  expect(write.status).toBe(201);
-  expect(write.body).not.toMatch(TOKEN_MATERIAL_RE);
 });

@@ -34,8 +34,4 @@ esac
 
 auth-service/mvnw -B -f pom.xml -pl cart-service -am clean test
 
-if [ "${CART_SPICEDB_LIVE:-}" = "1" ] || [ "${CART_SPICEDB_LIVE:-}" = "true" ]; then
-  sh scripts/verify-cart-spicedb-live.sh
-fi
-
 success "HARNESS-CART-SERVICE passed"

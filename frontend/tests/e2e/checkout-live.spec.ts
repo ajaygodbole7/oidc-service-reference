@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { TOKEN_MATERIAL_RE, SEEDED_MUG_ID, loginAs } from "./helpers";
 
-// Live four-gate acceptance for the checkout + cart-mutation slice. Drives the REAL UI through
-// APISIX against the running stack: the add-to-cart Action -> cart-service (gates 2/3/4), the
-// checkout Action -> order-service -> payment S2S + idempotency, then the /orders/$orderId
-// confirmation route. Mocked counterpart: tests/e2e/checkout.spec.ts.
+// Live acceptance for the checkout + cart-mutation slice. Drives the REAL UI through
+// APISIX against the running stack: the add-to-cart Action -> cart-service (session/JWT/scope +
+// owner-identity), the checkout Action -> order-service -> payment S2S + idempotency, then the
+// /orders/$orderId confirmation route. Mocked counterpart: tests/e2e/checkout.spec.ts.
 //
 // Self-cleaning: checkout READS but does not clear the cart, and cart-live's empty-cart case
 // requires alice's cart to be empty (the cart harness keeps alice/bob carts across runs). So this

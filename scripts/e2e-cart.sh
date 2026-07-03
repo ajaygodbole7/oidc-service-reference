@@ -16,7 +16,6 @@ if [ "${E2E_CART_SKIP_UP:-0}" = "1" ]; then
 else
   sh scripts/up.sh
 fi
-sh scripts/verify-cart-spicedb-live.sh
 
 (
   cd "$root/frontend"

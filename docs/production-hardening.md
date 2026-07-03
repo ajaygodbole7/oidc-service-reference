@@ -1,7 +1,7 @@
 # Production hardening
 
 oidc-service-reference is a local reference. It runs on Docker Compose with a single Keycloak
-realm, per-service local Postgres databases, and loopback-bound dev secrets. The four-gate
+realm, per-service local Postgres databases, and loopback-bound dev secrets. The three-gate
 ladder, the BFF token boundary, and the server-to-server checkout path are real and verified
 here, but the operational layer a real deployment adds is not. This document lists those
 production concerns, why each is left out of the default, and where it would plug into the
@@ -12,7 +12,7 @@ something a deployment still has to add.
 
 The decision throughout is to keep the reference focused on the authorization model. Operational
 concerns (transport identity, scheduling, data operations, telemetry) are orthogonal to the
-four gates and would add infrastructure that obscures the code the repo exists to show.
+three gates and would add infrastructure that obscures the code the repo exists to show.
 
 ## mTLS / SPIFFE for service identity
 
@@ -30,7 +30,7 @@ S2S token already carries caller attribution; mTLS adds a certificate authority,
 SVID plumbing that does not change the authorization logic.
 
 Where it plugs in: the connections between APISIX and the domain services, between Order Service
-and Payment Service, and between every service and SpiceDB, Keycloak, Valkey, and Postgres. The
+and Payment Service, and between every service and Keycloak, Valkey, and Postgres. The
 client-credentials token stays as the authorization fact; the SVID becomes the transport
 identity underneath it.
 
@@ -60,10 +60,10 @@ command data, not as cryptographic user provenance.
 
 RFC 8693 token exchange lets a service exchange the inbound token for a narrower one scoped to a
 specific downstream resource or audience. It is deferred because the single broad audience plus
-the per-request resource gate (SpiceDB for catalog, owner-identity for cart and order) already
-enforce least privilege, and exchange adds a token-minting round trip on the hot path. The case where it matters most here is
-checkout: an exchanged token would let Payment verify the user cryptographically instead of
-reading `userSub` from the command.
+the coarse capability gate (scope/role from group membership) and the intrinsic owner-identity
+check for cart and order already enforce least privilege, and exchange adds a token-minting round
+trip on the hot path. The case where it matters most here is checkout: an exchanged token would
+let Payment verify the user cryptographically instead of reading `userSub` from the command.
 
 Where it plugs in: the auth service `/internal/resolve` path (mint a downscoped token per target
 service) and the Order Service to Payment Service call (exchange for a token that carries
@@ -88,11 +88,11 @@ becomes a published command plus a consumed result.
 ## Kubernetes
 
 Today the stack is Docker Compose: one file brings up Keycloak, Valkey, Postgres, APISIX, the
-auth service, SpiceDB, and the domain services. The frontend runs separately (the Vite dev server).
+auth service, and the domain services. The frontend runs separately (the Vite dev server).
 
 Kubernetes is the production scheduler: Deployments, Services, health-gated rollouts, secrets,
 and horizontal scaling. It is deferred because Compose is the right granularity for a single-host
-reference a reader runs locally; the application code and the four gates are identical under
+reference a reader runs locally; the application code and the three gates are identical under
 either scheduler.
 
 Where it plugs in: each Compose service becomes a Deployment plus Service, the dev secrets become
@@ -104,24 +104,22 @@ the layer a service mesh and SPIFFE identity attach to.
 Today everything runs in one place, on one host.
 
 A multi-region deployment replicates the stack across regions and has to answer where session
-state, the SpiceDB datastore, and the per-service Postgres databases live, and how a request in
-one region reads a relationship written in another. It is deferred because the reference uses a
-single Valkey session store, one SpiceDB on a single Postgres-backed datastore, and local
-Postgres, and the `fully_consistent` SpiceDB reads the catalog store-management gate relies on
-have a different cost and meaning once the datastore spans regions (a Zookie/bounded-staleness
-read model is the usual answer there).
+state and the per-service Postgres databases live, and how a write in one region is read in
+another. It is deferred because the reference uses a single Valkey session store and local
+Postgres, and cross-region data consistency has a different cost and meaning once the datastore
+spans regions.
 
-Where it plugs in: session storage (Valkey), the SpiceDB datastore, and persistence, all of
-which are single-instance here. The consistency model of the SpiceDB store-management gate is the
-part that needs the most care across regions.
+Where it plugs in: session storage (Valkey) and persistence, both of which are single-instance
+here. The read-after-write consistency of the per-service databases is the part that needs the
+most care across regions.
 
 ## Production database operations
 
 Today each service has its own local Postgres database (`catalog_db`, `cart_db`, `order_db`,
 `payment_db`) on a single Compose container, with per-service Flyway migrations applied at
-startup. The catalog resource gate is a SpiceDB check that no Postgres column stands in for; cart
-and order `owner_sub` columns are the intrinsic-ownership fact the application service checks
-directly, never a `WHERE owner_id = ?` shortcut for a targeted resource.
+startup. Catalog writes are gated by the `catalog:write` capability at gate 3; cart and order
+`owner_sub` columns are the intrinsic-ownership fact the application service checks directly,
+never a `WHERE owner_id = ?` shortcut for a targeted resource.
 
 A real deployment adds high availability (primary plus replicas, failover), backups and
 point-in-time recovery, a connection pool sized for load, and a migration process that runs as a
@@ -132,7 +130,7 @@ schema, which is the part that matters for the code.
 
 Where it plugs in: the Postgres layer in [architecture.md](architecture.md). The repository
 interfaces and Flyway migrations stay; HA topology, pooling, backup, and migration operations
-sit underneath them and do not touch the four gates or the ownership-column rule.
+sit underneath them and do not touch the three gates or the ownership-column rule.
 
 Two concurrency facts are already built here, and one cleanup is deferred. Concurrent writes to
 the same aggregate (for example two `cancelOrder` calls, or two updates of one cart) are detected,
@@ -143,11 +141,11 @@ not last-writer-wins: cart, order, and payment carry an optimistic-lock version 
 resource ids are TSIDs (`HypersistenceTsidGenerator`), generated server-side, which is also built.
 What a deployment still adds on top is automatic retry on the optimistic failure: `cancelOrder`
 surfaces the lock conflict to the caller as a `409` without retrying, by design, so the caller
-decides whether to re-read and re-apply. The create-on-first-add path is simpler now that cart
-ownership is intrinsic: the cart id and `owner_sub` are set server-side and persisted, with no
-SpiceDB relationship write, so a concurrent create-on-first-add race just recovers by re-resolving
-to the winning row by subject and discards the loser. There is no owner tuple to orphan and no
-relationship-reconciliation job to add.
+decides whether to re-read and re-apply. The create-on-first-add path is simple because cart
+ownership is intrinsic: the cart id and `owner_sub` are set server-side and persisted, so a
+concurrent create-on-first-add race just recovers by re-resolving to the winning row by subject
+and discards the loser. There is no separate ownership record to orphan and no
+reconciliation job to add.
 
 ## Observability / SIEM
 
@@ -180,22 +178,16 @@ and does not change how a request is authorized.
 Where it plugs in: the Compose image references and the build, ahead of any registry the images
 are published to.
 
-## Provider and authorization-service adapters
+## Provider adapters
 
-Two adapter swaps are noted as future work because the seams for them already exist.
+One adapter swap is noted as future work because the seam for it already exists.
 
-A Cognito scope-profile adapter: Keycloak is the local IdP, and the services validate standard
-OIDC claims (issuer, RS256 signature, expiry, `typ` of `JWT` or `at+JWT`, audience, scopes)
-rather than provider-specific shapes. Provider specifics stay in configuration. Cognito presents
-scopes and audiences differently from Keycloak, so a deployment on Cognito is a scope-profile and
-config change, not a code change. Where it plugs in: the JWT validator chain and realm-equivalent
-configuration; no service code branches on the provider brand.
-
-OpenFGA as an alternative authorization-service adapter: the relational resource gate (catalog
-store management) reaches SpiceDB through `ResourceAuthorizer`, which depends on the
-`AuthorizationClient` port; the SpiceDB SDK lives only in the adapter that implements that port,
-and no controller or domain object calls it directly. Swapping SpiceDB for OpenFGA (another
-Zanzibar-style relationship store) is therefore a second implementation of the same
-`AuthorizationClient` interface, with an equivalent schema and seed.
-Where it plugs in: a new adapter behind the existing port; `ResourceAuthorizer` and the gate-4
-checks are unchanged.
+A non-Keycloak IdP scope-profile adapter: Keycloak is the local IdP, and the services validate
+standard OIDC claims (issuer, RS256 signature, expiry, `typ` of `JWT` or `at+JWT`, audience,
+scopes/roles) rather than provider-specific shapes. Roles are conferred by IdP group membership
+and read from a configurable claim path, so the same code maps across providers - Entra `roles`/
+`groups`, Okta `groups`, Auth0 permissions or a namespaced roles claim, Cognito `cognito:groups`,
+Keycloak `realm_access.roles` (see [authorization-model.md](authorization-model.md)). Provider
+specifics stay in configuration, so a deployment on Cognito, Entra, Okta, or Auth0 is a
+scope-profile and claim-path config change, not a code change. Where it plugs in: the JWT
+validator chain and the configured claim path; no service code branches on the provider brand.

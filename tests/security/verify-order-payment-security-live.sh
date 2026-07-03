@@ -58,9 +58,7 @@ fi
 wait_service_healthy order-service
 wait_service_healthy payment-service
 wait_service_healthy auth-service
-# Seed the SpiceDB schema + relationships (cart/order owner + store manager) so checkout's
-# gate-4 cart-ownership check passes. SpiceDB uses the memory datastore (empty on a fresh stack).
-sh scripts/verify-cart-spicedb-live.sh
+# APISIX caches upstream IPs at start; restart so the order-service upstream resolves.
 docker compose restart apisix >/dev/null
 wait_responding "APISIX" "http://127.0.0.1:9080/auth/me" 120
 

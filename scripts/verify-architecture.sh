@@ -11,11 +11,11 @@
 # Invariants (the four-gate ladder's structural contract):
 #  - domain is pure: no framework or other-layer imports (depends inward only)
 #  - web (controllers) never import persistence: they go through the application service
-#  - the gate authorizers live exactly at the service boundary: ScopeAuthorizer and
-#    ResourceAuthorizer are used only in service (invocation) and config (wiring), never in
-#    web or domain; and the user-facing services actually invoke both gates
+#  - the gate authorizer lives exactly at the service boundary: ScopeAuthorizer is used only
+#    in service (invocation) and config (wiring), never in web or domain; and the user-facing
+#    services actually invoke the scope gate
 #
-# payment-service is server-to-server (ServiceJwtValidator, no SpiceDB user gate), so it is
+# payment-service is server-to-server (ServiceJwtValidator, no user scope gate), so it is
 # excluded from the positive gate-presence check.
 set -eu
 
@@ -77,12 +77,12 @@ for svc in cart catalog order payment; do
     "ARCH-WEB-NO-PERSISTENCE-$svc" "web must not import persistence; route through the application service: $svc"
 
   assert_no_import "$base/web" \
-    "^import (static )?com\.example\.commerce\.security\.(ScopeAuthorizer|ResourceAuthorizer)" \
-    "ARCH-GATES-AT-SERVICE-$svc" "gate authorizers must not be invoked from web: $svc"
+    "^import (static )?com\.example\.commerce\.security\.ScopeAuthorizer" \
+    "ARCH-GATES-AT-SERVICE-$svc" "gate authorizer must not be invoked from web: $svc"
 
   assert_no_import "$base/domain" \
-    "^import (static )?com\.example\.commerce\.security\.(ScopeAuthorizer|ResourceAuthorizer)" \
-    "ARCH-GATES-AT-SERVICE-$svc" "gate authorizers must not be invoked from domain: $svc"
+    "^import (static )?com\.example\.commerce\.security\.ScopeAuthorizer" \
+    "ARCH-GATES-AT-SERVICE-$svc" "gate authorizer must not be invoked from domain: $svc"
 
   pass "ARCH-LAYERING-$svc" "$svc: domain pure, web free of persistence, gates only at the service boundary"
 done

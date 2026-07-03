@@ -18,9 +18,29 @@
     "realm": [
       { "name": "user", "description": "Standard user" },
       { "name": "admin", "description": "Administrative role" },
-      { "name": "auditor", "description": "Read-only auditor" }
+      { "name": "auditor", "description": "Read-only auditor" },
+      { "name": "catalog:write", "description": "Merchant capability: create or update catalog products. Conferred via the /merchants group, not assigned to users directly." },
+      { "name": "support", "description": "Support-desk capability (realism placeholder for the /support group)." }
     ]
   },
+  "groups": [
+    {
+      "name": "merchants",
+      "path": "/merchants",
+      "attributes": {},
+      "realmRoles": ["catalog:write"],
+      "clientRoles": {},
+      "subGroups": []
+    },
+    {
+      "name": "support",
+      "path": "/support",
+      "attributes": {},
+      "realmRoles": ["support"],
+      "clientRoles": {},
+      "subGroups": []
+    }
+  ],
   "users": [
     {
       "username": "alice",
@@ -65,7 +85,8 @@
       "credentials": [
         { "type": "password", "value": "merchant", "temporary": false }
       ],
-      "realmRoles": ["user"]
+      "realmRoles": ["user"],
+      "groups": ["/merchants"]
     }
   ],
   "clientScopes": [
@@ -399,7 +420,7 @@
         "roles",
         "api.read"
       ],
-      "optionalClientScopes": ["api.audience", "cart:read", "cart:write", "catalog:write", "orders:read", "orders:write", "api.write", "admin.read"]
+      "optionalClientScopes": ["api.audience", "cart:read", "cart:write", "orders:read", "orders:write", "api.write", "admin.read"]
     },
     {
       "clientId": "commerce-api-gateway",

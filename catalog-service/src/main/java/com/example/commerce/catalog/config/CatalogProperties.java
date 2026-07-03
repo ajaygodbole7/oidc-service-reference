@@ -1,5 +1,6 @@
 package com.example.commerce.catalog.config;
 
+import com.example.commerce.security.CommerceJwtValidator;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -28,15 +29,29 @@ public class CatalogProperties {
     return oidc;
   }
 
-  /** OIDC settings for validating incoming user access tokens (aud = commerce-api). */
+  /**
+   * OIDC settings for validating incoming user access tokens (aud = commerce-api).
+   *
+   * <p>{@code rolesClaimPath} is the provider-agnostic knob: it names the (dotted) claim path
+   * where the IdP puts the caller's roles/groups so a group-conferred capability (a merchant's
+   * {@code catalog:write}, delivered as Keycloak group -> realm role -> {@code realm_access.roles})
+   * satisfies the gate-3 scope check with no catalog code change. Keycloak: {@code realm_access.roles};
+   * Entra ID: {@code roles} or {@code groups}; Okta: {@code groups}; Cognito: {@code cognito:groups};
+   * Auth0: a namespaced claim. Defaults to Keycloak's path; a blank value disables the roles source
+   * (scopes only), which is fail-safe, not fail-open.
+   */
   public record Oidc(
       @NotBlank String issuerUri,
       @NotBlank String audience,
-      @NotNull URI jwksUri) {
+      @NotNull URI jwksUri,
+      String rolesClaimPath) {
 
     public Oidc {
       if (audience == null || audience.isBlank()) {
         audience = "commerce-api";
+      }
+      if (rolesClaimPath == null || rolesClaimPath.isBlank()) {
+        rolesClaimPath = CommerceJwtValidator.DEFAULT_ROLES_CLAIM_PATH;
       }
     }
   }

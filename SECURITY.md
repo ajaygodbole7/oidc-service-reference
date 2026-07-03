@@ -7,26 +7,24 @@ as-is. This file describes the local security posture; the model itself is docum
 ## Local secrets and loopback binding
 
 The local stack uses placeholder secrets that end in `CHANGE_BEFORE_DEPLOY` (the gateway client
-secret, the SpiceDB preshared key, the Postgres password, the CSRF signing key). They are safe
-only because every port binds to loopback and the values are obvious placeholders.
+secret, the Postgres password, the CSRF signing key). They are safe only because every port binds
+to loopback and the values are obvious placeholders.
 
 Auth Service runs `SecretSentinelValidator` at startup: it refuses to boot when it sees a
 `CHANGE_BEFORE_DEPLOY` sentinel while configured for a non-loopback address. A real deployment
 replaces every secret, and this boot check fails closed if a placeholder is left in a non-local
 configuration.
 
-The SpiceDB-backed services (Cart, Order, and Catalog) demonstrate a stronger rule for the SpiceDB
-preshared key: it has no default at all. `CartProperties`, `OrderProperties`, and `CatalogProperties`
-mark the key `@NotBlank` with no fallback value (config binds it from `CART_SPICEDB_PRESHARED_KEY`,
-`SPICEDB_PRESHARED_KEY`, and `CATALOG_SPICEDB_PRESHARED_KEY`), so an unset
-key fails validation and the context refuses to start, unconditionally, rather than silently
-shipping a dev key. There is no loopback or sentinel condition on this check: the key must be
+Config binding also demonstrates a stronger fail-closed rule for secrets that have no safe
+default: the property is marked `@NotBlank` with no fallback value, so an unset value fails
+validation and the context refuses to start, unconditionally, rather than silently shipping a dev
+value. There is no loopback or sentinel condition on that kind of check: the value must be
 supplied or the service does not boot.
 
 ## The security model
 
-- [docs/authorization-model.md](docs/authorization-model.md): the four-gate ladder and the
-  SpiceDB schema.
+- [docs/authorization-model.md](docs/authorization-model.md): the three-gate ladder and roles via
+  IdP group membership.
 - [docs/token-model.md](docs/token-model.md): the browser token boundary.
 - [docs/threat-model.md](docs/threat-model.md): threats and the controls that stop them.
 - [docs/security-verification.md](docs/security-verification.md): the runnable security gates.

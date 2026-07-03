@@ -16,9 +16,10 @@ import java.security.MessageDigest;
 import java.text.ParseException;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -36,6 +37,24 @@ import org.jspecify.annotations.Nullable;
  *   <li>an explicit azp-on-multi-audience guard.</li>
  * </ul>
  *
+ * <p>Gate-3 authorities come from two provider-agnostic sources, merged into one set on the
+ * {@link CommercePrincipal}:
+ * <ul>
+ *   <li>the space-delimited OAuth {@code scope} claim (coarse OAuth scopes); and</li>
+ *   <li>a role/group array reached by a <em>configurable claim path</em>
+ *       ({@code rolesClaimPath}). The path is exactly what varies across IdPs; the code
+ *       does not: Keycloak {@code realm_access.roles}, Entra ID {@code roles} or
+ *       {@code groups}, Okta {@code groups}, Cognito {@code cognito:groups}, Auth0 a
+ *       namespaced claim like {@code https://app.example/roles}. Configure the path per
+ *       provider; the authority merge is identical everywhere.</li>
+ * </ul>
+ * This is what lets a merchant's {@code catalog:write} capability arrive as IdP group
+ * membership (Keycloak group -> realm role -> {@code realm_access.roles}) yet satisfy the
+ * same gate-3 {@code hasScope("catalog:write")} check with no per-service code change.
+ *
+ * <p>The path is fail-safe, not fail-open: a null/blank path, a missing claim, or a
+ * non-array value yields no extra authorities (never a wildcard grant).
+ *
  * <p>Uses focused Nimbus JOSE rather than Spring OAuth2 Resource Server auto-configuration,
  * so the four gates stay visible in service code.
  */
@@ -44,13 +63,32 @@ public final class CommerceJwtValidator implements TokenValidator {
   private static final JWSAlgorithm RS256 = JWSAlgorithm.RS256;
   private static final JOSEObjectType AT_JWT = new JOSEObjectType("at+JWT");
 
+  /**
+   * Default roles-claim path for the local Keycloak realm's {@code realm roles} mapper,
+   * which emits the nested {@code realm_access.roles} array. Dotted-path form; segments are
+   * split on {@code '.'}.
+   */
+  public static final String DEFAULT_ROLES_CLAIM_PATH = "realm_access.roles";
+
   private final DefaultJWTProcessor<SecurityContext> processor;
+
+  /** Split roles-claim path segments; empty when no roles claim is configured. */
+  private final List<String> rolesClaimPath;
 
   /**
    * Build a validator over an explicit JWKS source. Package-private so tests can inject an
    * in-memory JWK set; production code uses {@link #fromJwksUri}.
    */
   CommerceJwtValidator(String issuer, String audience, JWKSource<SecurityContext> jwks) {
+    this(issuer, audience, jwks, DEFAULT_ROLES_CLAIM_PATH);
+  }
+
+  /**
+   * Build a validator with an explicit roles-claim path. A null/blank path disables the
+   * roles source entirely (only OAuth {@code scope} authorities remain).
+   */
+  CommerceJwtValidator(
+      String issuer, String audience, JWKSource<SecurityContext> jwks, @Nullable String rolesClaimPath) {
     var p = new DefaultJWTProcessor<SecurityContext>();
     p.setJWSKeySelector(new JWSVerificationKeySelector<>(RS256, jwks));
     p.setJWSTypeVerifier(new DefaultJOSEObjectTypeVerifier<>(Set.of(JOSEObjectType.JWT, AT_JWT)));
@@ -60,13 +98,25 @@ public final class CommerceJwtValidator implements TokenValidator {
         Set.of("sub", "exp"),
         Set.of()));
     this.processor = p;
+    this.rolesClaimPath = splitPath(rolesClaimPath);
   }
 
   /**
    * Build a validator that fetches and caches the IdP JWKS. The cache settings mirror the
-   * auth-service: TTL above the refresh-ahead trigger, outage-tolerant, rate-limited.
+   * auth-service: TTL above the refresh-ahead trigger, outage-tolerant, rate-limited. Uses
+   * {@link #DEFAULT_ROLES_CLAIM_PATH}; use {@link #fromJwksUri(String, String, URI, String)}
+   * for a provider-specific path.
    */
   public static CommerceJwtValidator fromJwksUri(String issuer, String audience, URI jwksUri) {
+    return fromJwksUri(issuer, audience, jwksUri, DEFAULT_ROLES_CLAIM_PATH);
+  }
+
+  /**
+   * Build a JWKS-backed validator with a provider-specific roles-claim path. See the class
+   * javadoc for the per-IdP path matrix.
+   */
+  public static CommerceJwtValidator fromJwksUri(
+      String issuer, String audience, URI jwksUri, @Nullable String rolesClaimPath) {
     try {
       JWKSource<SecurityContext> jwks = JWKSourceBuilder.create(jwksUri.toURL())
           .retrying(true)
@@ -75,7 +125,7 @@ public final class CommerceJwtValidator implements TokenValidator {
           .refreshAheadCache(300_000L, true)
           .outageTolerant(900_000L)
           .build();
-      return new CommerceJwtValidator(issuer, audience, jwks);
+      return new CommerceJwtValidator(issuer, audience, jwks, rolesClaimPath);
     } catch (Exception e) {
       throw new IllegalStateException("Failed to initialize JWT validator from JWKS URI", e);
     }
@@ -91,7 +141,16 @@ public final class CommerceJwtValidator implements TokenValidator {
       throw new InvalidTokenException("service JWT failed validation", e);
     }
     enforceAuthorizedParty(claims);
-    return new CommercePrincipal(claims.getSubject(), scopes(claims), fingerprint(token));
+    return new CommercePrincipal(claims.getSubject(), authorities(claims), fingerprint(token));
+  }
+
+  // Gate-3 authorities = OAuth scopes UNION the roles/groups reached by the configured
+  // claim path. Merged into one set so hasScope() treats a group-conferred capability
+  // identically to a scope-conferred one.
+  private Set<String> authorities(JWTClaimsSet claims) {
+    Set<String> authorities = new LinkedHashSet<>(scopes(claims));
+    authorities.addAll(rolesFromClaimPath(claims));
+    return authorities;
   }
 
   // Multi-audience tokens MUST carry azp — the defense against audience confusion.
@@ -108,7 +167,38 @@ public final class CommerceJwtValidator implements TokenValidator {
     if (scope == null || scope.isBlank()) {
       return Set.of();
     }
-    return Arrays.stream(scope.trim().split("\\s+")).collect(Collectors.toUnmodifiableSet());
+    return Set.of(scope.trim().split("\\s+"));
+  }
+
+  // Walk the configured claim path to a (possibly nested) JSON array of role/group strings.
+  // Fail-safe: an unconfigured path, a missing/blank claim, or a non-array value yields no
+  // authorities — never a wildcard grant.
+  private Set<String> rolesFromClaimPath(JWTClaimsSet claims) {
+    if (rolesClaimPath.isEmpty()) {
+      return Set.of();
+    }
+    Object node = claims.getClaims().get(rolesClaimPath.get(0));
+    for (int i = 1; i < rolesClaimPath.size() && node instanceof Map<?, ?> map; i++) {
+      node = map.get(rolesClaimPath.get(i));
+    }
+    if (!(node instanceof List<?> list)) {
+      return Set.of();
+    }
+    Set<String> roles = new LinkedHashSet<>();
+    for (Object element : list) {
+      if (element instanceof String s && !s.isBlank()) {
+        roles.add(s);
+      }
+    }
+    return roles;
+  }
+
+  // Dotted path -> ordered segments; null/blank yields an empty list (roles source off).
+  private static List<String> splitPath(@Nullable String path) {
+    if (path == null || path.isBlank()) {
+      return List.of();
+    }
+    return Arrays.stream(path.trim().split("\\.")).filter(s -> !s.isBlank()).toList();
   }
 
   private static @Nullable String stringClaim(JWTClaimsSet claims, String name) {

@@ -1,33 +1,35 @@
 # oidc-service-reference
 
-A reference commerce backend that authorizes every request through a four-gate ladder, built
+A reference commerce backend that authorizes every request through a three-gate ladder, built
 on a Backend-for-Frontend (BFF) OIDC foundation. This is a reference codebase, not a product.
-It shows how a cookie-session SPA, an API gateway, OIDC service tokens, coarse scopes, and
-fine-grained relationship checks compose into one authorization path where every gate fails
+It shows how a cookie-session SPA, an API gateway, OIDC service tokens, and coarse scopes/roles
+(conferred by IdP group membership) compose into one authorization path where every gate fails
 closed.
 
 The OIDC/BFF front door is adapted from
 [`oidc-reference`](https://github.com/ajaygodbole7/oidc-reference); this repo adds the commerce
-domain (cart, catalog, order, payment) and the fine-grained authorization layer (SpiceDB).
+domain (cart, catalog, order, payment), coarse RBAC via IdP group membership, and intrinsic
+owner-identity checks for cart and order.
 
-## The four-gate ladder
+## The three-gate ladder
 
-Every `/api/**` request clears four independent gates before it reaches business logic. Each
+Every `/api/**` request clears three independent gates before it reaches business logic. Each
 gate denies by default.
 
 1. **Gateway session.** APISIX resolves the opaque `__Host` session cookie to a server-side
    session and injects the access token. The browser never receives a token.
 2. **Service JWT.** The target service validates the injected JWT (signature, `iss`, `exp`,
    `aud=commerce-api`) with a focused Nimbus validator, not a catch-all resource server.
-3. **Coarse scope.** The application service requires the operation's scope, such as
-   `cart:write`, `catalog:write`, or `orders:read`.
-4. **Fine resource.** The application service asks SpiceDB whether this subject may take this
-   action on this specific resource, read `fully_consistent`.
+3. **Coarse scope/role.** The application service requires the operation's capability, such as
+   `cart:write`, `catalog:write`, or `orders:read`. Capabilities are conferred by IdP group
+   membership (a user in the `merchants` group gets `catalog:write`) and read from a configurable
+   claim path.
 
 The gates are independent on purpose. A valid token with the wrong scope is denied at gate 3.
-A granted SpiceDB relationship without the scope is denied at gate 3. A correct scope without
-the relationship is denied at gate 4. Persistence stores ownership columns as business data
-only; it never substitutes for gate 4.
+Catalog writes need only the `catalog:write` capability at gate 3. Cart and order add an
+owner-identity check inside the application service: a non-owner targeting a cart or order id gets
+a 404. Persistence stores ownership columns as business data only; the owner check lives in the
+application service, never as a repository shortcut.
 
 ## Architecture
 
@@ -39,11 +41,10 @@ APISIX gateway :9080  ──►  Auth Service :8081  ──►  Valkey :6379   (
   │  injects JWT                  confidential OIDC client; owns /auth/*, /internal/resolve
   ▼
 cart :8083 · catalog :8084 · order :8086 · payment :8085
-  │  gates 2, 3, 4 per request
-  ├──►  SpiceDB :50051     gate 4, relationship checks
+  │  gates 2, 3 per request; cart/order add an in-service owner-identity check
   └──►  Postgres :5432     per-service persistence
 
-Keycloak :8080            authorization server (issues user and service tokens)
+Keycloak :8080            authorization server (issues user and service tokens; groups -> roles)
 order ──► payment         server-to-server, client-credentials, aud=payment-service
 ```
 
@@ -53,11 +54,10 @@ order ──► payment         server-to-server, client-credentials, aud=paymen
   double-submit CSRF token.
 - **Auth Service**: the confidential OIDC client. Owns `/auth/*`, the OAuth round trip, session
   storage, and `/internal/resolve`.
-- **Domain services** (cart, catalog, order, payment): each runs the four-gate ladder and its
-  own business logic.
-- **SpiceDB**: relationship-based authorization (gate 4).
-- **Keycloak, Valkey, Postgres**: authorization server, session store, persistence. Each is a
-  swappable vendor.
+- **Domain services** (cart, catalog, order, payment): each runs the three-gate ladder and its
+  own business logic; cart and order add an owner-identity check.
+- **Keycloak, Valkey, Postgres**: authorization server (with groups conferring roles), session
+  store, persistence. Each is a swappable vendor.
 
 Payment Service has no browser route. Order Service calls it server-to-server with a
 client-credentials token whose `aud=payment-service`, never a user token.
@@ -73,8 +73,8 @@ cursor reads as the first page, never an error.
 **Errors.** Every service returns RFC 9457 ProblemDetail (`application/problem+json`): a `type`
 URI built from a per-error slug, plus `title`, `status`, `detail`, and the `errorCode`, `traceId`
 (from the request trace), and `timestamp` extensions. A 403 carries the safe scope reason only;
-the SpiceDB decision trace is logged server-side, never in the body. The gateway-filter 401
-carries the same shape as a controller-raised error.
+the decision trace is logged server-side, never in the body. The gateway-filter 401 carries the
+same shape as a controller-raised error.
 
 ## Running locally
 
@@ -100,16 +100,15 @@ Both layers gate on stable check IDs with bounded output; no tokens or secrets a
 
 | Command | What it covers |
 | --- | --- |
-| `scripts/verify-all.sh` | Static gates: version pins, per-service unit/contract tests, architecture boundaries, SpiceDB schema, draft security cases. No live stack. |
+| `scripts/verify-all.sh` | Static gates: version pins, per-service unit/contract tests, architecture boundaries, draft security cases. No live stack. |
 | `scripts/verify-architecture.sh` | Layering invariants by source inspection: domain purity, web never importing persistence, gates only at the service boundary, and the frontend token boundary. (Also runs inside `verify-all`.) |
 | `scripts/verify-frontend.sh` | Frontend lint, type-check, unit tests, build, and Playwright end-to-end. |
 | `scripts/verify-live-all.sh` | Live security gates against the running stack: every `SEC-*` case for cart, catalog, and order/payment in one orchestrated run. |
 
-The live suite proves the ladder end to end: cross-user denial, scope-without-relationship and
-relationship-without-scope denial, server-generated resource ids, immediate revocation on
-relationship removal, SpiceDB-unavailable fail-closed, gateway header stripping and bearer
-overwrite, payment audience isolation, checkout idempotency, and the standing invariant that no
-token reaches the browser.
+The live suite proves the ladder end to end: cross-user denial (non-owner cart/order gets 404),
+a non-merchant catalog write denied at the scope gate and a merchant write allowed,
+server-generated resource ids, gateway header stripping and bearer overwrite, payment audience
+isolation, checkout idempotency, and the standing invariant that no token reaches the browser.
 
 ## The token boundary
 
@@ -124,13 +123,13 @@ runtime.
 
 This is a local reference. It runs on Docker Compose with a single Keycloak realm and
 per-service Postgres databases. Production concerns (mTLS/SPIFFE, service mesh, RFC 8693 token
-exchange, multi-region, observability, supply-chain pinning) are documented as hardening
-guidance, not built into the default.
+exchange, multi-region, observability, supply-chain pinning, non-Keycloak IdP adapters) are
+documented as hardening guidance, not built into the default.
 
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md): components, request path, trust boundaries.
-- [docs/authorization-model.md](docs/authorization-model.md): the four-gate ladder and the SpiceDB schema.
+- [docs/authorization-model.md](docs/authorization-model.md): the three-gate ladder and roles via IdP group membership.
 - [docs/token-model.md](docs/token-model.md): user and service tokens, the browser token boundary.
 - [docs/domain-modeling.md](docs/domain-modeling.md): the service layering and dependency rules.
 - [docs/security-behind-the-scenes.md](docs/security-behind-the-scenes.md): what you write vs what the platform does.

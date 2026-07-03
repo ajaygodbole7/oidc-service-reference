@@ -31,23 +31,6 @@ has_gateway_catalog_route() {
   return 1
 }
 
-has_spicedb_store_manager_seed() {
-  if [ -f "$root/authorization-service/seed.relationships" ] \
-    && grep -q '^store:main#manager@user:merchant$' "$root/authorization-service/seed.relationships"; then
-    return 0
-  fi
-  return 1
-}
-
-has_spicedb_store_manage_schema() {
-  if [ -f "$root/authorization-service/schema.zed" ] \
-    && grep -q 'relation manager: user' "$root/authorization-service/schema.zed" \
-    && grep -q 'permission manage = manager' "$root/authorization-service/schema.zed"; then
-    return 0
-  fi
-  return 1
-}
-
 unavailable_reason() {
   case "$1" in
     SEC-CATALOG-ANONYMOUS-READ-ONLY)
@@ -55,10 +38,6 @@ unavailable_reason() {
         printf 'catalog-service unavailable: create catalog-service before anonymous read/write gates can run'
       elif ! has_gateway_catalog_route; then
         printf 'APISIX /api/catalog/products route missing: route catalog APIs through the BFF gateway with GET auth-optional and writes protected'
-      elif ! has_spicedb_store_manage_schema; then
-        printf 'SpiceDB store manage schema unavailable: store manager relation and manage permission required'
-      elif ! has_spicedb_store_manager_seed; then
-        printf 'SpiceDB store manager seed unavailable: store:main#manager@user:merchant required for merchant write proof'
       else
         printf 'catalog live fixture unavailable: add anonymous GET list/detail, anonymous POST/PATCH denial, merchant write allow, and non-merchant write denial checks'
       fi

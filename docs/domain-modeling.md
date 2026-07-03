@@ -8,7 +8,7 @@ this document explains them.
 | Layer | Package | Responsibility |
 | --- | --- | --- |
 | Web | `..web` | HTTP adapter. Thin controllers: map the request, call the application service, map the result. |
-| Application service | `..service` | Orchestrates a use case. Runs the scope and resource gates, drives the domain and repositories. |
+| Application service | `..service` | Orchestrates a use case. Runs the scope gate and, for cart and order, the owner-identity check, then drives the domain and repositories. |
 | Domain | `..domain` | Business types and invariants. Pure Java, no framework or other-layer imports. |
 | Persistence | `..persistence` | Repository implementations behind domain interfaces (Spring Data JDBC). |
 | Config | `..config` | Wiring. Builds the beans and injects validators, repositories, and authorizers. |
@@ -41,7 +41,7 @@ CartResponse addItem(
 ```
 
 No business logic, no persistence, no authorizers. The architecture gate fails the build if a
-controller imports `..persistence`, `ScopeAuthorizer`, or `ResourceAuthorizer`.
+controller imports `..persistence` or `ScopeAuthorizer`.
 
 ## Application services orchestrate
 
@@ -54,20 +54,20 @@ public CartResult addItem(CommercePrincipal principal, AddItemCommand command) {
   if (cart == null) {
     // first add: server-generated id, owner_sub = principal.subject(), persist
   }
-  requireOwner(principal, cart);                // gate 4: owner-identity, non-owner -> 404
+  requireOwner(principal, cart);                // owner-identity check, non-owner -> 404
   // apply the change to the domain object, then persist
   repository.save(cart);
   // ...
 }
 ```
 
-Cart ownership is intrinsic, so gate 4 here is an owner-identity check
-(`cart.owner_sub == principal.subject()`), not a SpiceDB call: a cart carries a server-set
-`owner_sub`, and a non-owner is reported as 404. Catalog writes are the one relational case, so
-`CatalogApplicationService` instead calls `resourceAuthorizer.requireAllowed(principal,
-store("main"), MANAGE)` for the SpiceDB `store:main#manage` check. Either way the order is
-deliberate: the cheap scope check first, and authorization before any state change. Checkout adds
-the server-to-server payment call between authorization and persistence.
+Cart ownership is intrinsic, so after the scope gate the service applies an owner-identity check
+(`cart.owner_sub == principal.subject()`): a cart carries a server-set `owner_sub`, and a
+non-owner is reported as 404. Catalog writes need only the scope gate - the `catalog:write`
+capability conferred by the merchant group is the whole check - so `CatalogApplicationService`
+runs `scopeAuthorizer.requireScope(principal, CATALOG_WRITE)` and no per-resource check. Either
+way the order is deliberate: the cheap scope check first, and authorization before any state
+change. Checkout adds the server-to-server payment call between authorization and persistence.
 
 ## Domain objects enforce invariants
 
@@ -81,10 +81,10 @@ reach past those rules to mutate fields.
 The domain defines a repository interface (for example `OrderRepository`); the persistence layer
 provides a Spring Data JDBC implementation (`PostgresOrderRepository`) using a separate row type
 so the domain stays free of mapping annotations. Swapping the store means a new implementation,
-not a change to the domain or services. The gate-4 authority never leaks into a repository query:
-for catalog it is a SpiceDB check, and for cart and order it is an owner-identity comparison the
-application service makes against the resource's `owner_sub`. Repositories never smuggle a
-`WHERE owner_id = ?` in as an authorization shortcut for a targeted resource.
+not a change to the domain or services. The ownership decision never leaks into a repository
+query: for cart and order it is an owner-identity comparison the application service makes against
+the resource's `owner_sub`. Repositories never smuggle a `WHERE owner_id = ?` in as an
+authorization shortcut for a targeted resource.
 
 ## Identifiers are server-minted TSIDs
 
@@ -115,8 +115,7 @@ A failed lock surfaces as `OptimisticLockingFailureException`, which the shared
 
 ## Security helpers do not leak into the domain
 
-Application services call `ScopeAuthorizer` and `ResourceAuthorizer` from
-`commerce-security-common`. SpiceDB sits behind the `AuthorizationClient` interface, with a fake
-for tests. Raw tokens never enter domain objects: the service receives a `CommercePrincipal`
-(subject, scopes, a token fingerprint) and passes the domain only what it needs, which is the
-subject.
+Application services call `ScopeAuthorizer` from `commerce-security-common` for the coarse
+capability gate, and apply their own owner-identity check for cart and order. Raw tokens never
+enter domain objects: the service receives a `CommercePrincipal` (subject, scopes, a token
+fingerprint) and passes the domain only what it needs, which is the subject.

@@ -7,7 +7,7 @@ stable id and bounded output; no tokens or secrets are printed. This document is
 
 | Command | Scope | Stack |
 | --- | --- | --- |
-| `scripts/verify-all.sh` | Static: version pins, per-service unit and contract tests, architecture boundaries, SpiceDB schema, draft security cases, and (when a stack is running) service health and the per-service Postgres databases. | none |
+| `scripts/verify-all.sh` | Static: version pins, per-service unit and contract tests, architecture boundaries, draft security cases, and (when a stack is running) service health and the per-service Postgres databases. | none |
 | `scripts/verify-architecture.sh` | Layering invariants by source inspection (also run inside `verify-all`). | none |
 | `scripts/verify-frontend.sh` | Frontend lint, type-check, unit tests, build, and Playwright end-to-end. | live (e2e) |
 | `scripts/verify-live-all.sh` | The live backend `SEC-*` cases for cart, catalog, and order/payment, in one stack bring-up. | live |
@@ -29,10 +29,9 @@ The backend live battery covers cart, catalog, and order/payment cases across
 `scripts/e2e-auth.sh` (under `verify-frontend.sh`), which asserts the token boundary end to end
 through the browser.
 
-SpiceDB (ReBAC, gate 4) is exercised by exactly one area - catalog store management - so the
-relationship-dependent cases (fail-closed, immediate revocation) live in the catalog battery, not
-the cart battery. Cart and order authorize intrinsic ownership as data, so their proof is
-owner-isolation (a non-owner gets 404), not a relationship check.
+Catalog writes are gated by the `catalog:write` capability at gate 3, conferred by the merchant
+group. Cart and order authorize intrinsic ownership as data, so their proof is owner-isolation (a
+non-owner gets 404), not a per-resource relationship check.
 
 What the backend live suite proves, by area:
 
@@ -40,11 +39,9 @@ What the backend live suite proves, by area:
 - **Audience:** `SEC-NON-COMMERCE-AUD`.
 - **Cart owner isolation:** `SEC-CART-OWNER-ISOLATION` (a non-owner GET of a cart id gets 404),
   `SEC-NO-RESOURCE-HIJACK` (the create path ignores any client-supplied id).
-- **Catalog relationship (ReBAC):** `SEC-CATALOG-ANONYMOUS-READ-ONLY` (anonymous read, non-merchant
-  write denied for a missing `store:main#manager` relationship, merchant write succeeds),
-  `SEC-SPICEDB-UNAVAILABLE` (fail-closed), `SEC-RELATIONSHIP-REMOVAL-IMMEDIATE` (removing
-  `store:main#manager` denies the next write, `fully_consistent`), and `SEC-SECURITY-TRACE-EVIDENCE`
-  if wired.
+- **Catalog capability:** `SEC-CATALOG-ANONYMOUS-READ-ONLY` (anonymous read; a non-merchant write
+  is denied at the scope gate for a missing `catalog:write` capability; a merchant write
+  succeeds).
 - **Payment isolation:** `SEC-PAYMENT-NO-BROWSER-ROUTE`, `SEC-PAYMENT-WRONG-CLIENT`,
   `SEC-PAYMENT-REJECTS-USER-TOKEN`.
 - **Checkout idempotency:** `SEC-CHECKOUT-IDEMPOTENT-REPLAY`, `SEC-CHECKOUT-IDEMPOTENCY-COLLISION`.
@@ -55,10 +52,9 @@ What the backend live suite proves, by area:
 regression fails the build without a running stack:
 
 - `ARCH-DOMAIN-PURE-*`, `ARCH-WEB-NO-PERSISTENCE-*`, `ARCH-GATES-AT-SERVICE-*` per service.
-- `ARCH-GATE-SCOPE-PRESENT-*`: cart, catalog, and order must invoke the scope gate. The resource
-  gate `ResourceAuthorizer` (SpiceDB) is invoked by catalog only, since store management is the one
-  relational case; cart and order authorize intrinsic ownership with an in-service owner-identity
-  check.
+- `ARCH-GATE-SCOPE-PRESENT-*`: cart, catalog, and order must invoke the scope gate. Catalog writes
+  are gated by scope alone; cart and order add an in-service owner-identity check for intrinsic
+  ownership.
 - `ARCH-STARTER-GENERIC`: the shared `commerce-web-starter` module imports no service package, so it
   stays reusable across all services.
 - `ARCH-FE-*`: the SPA token boundary (no token names, no `Authorization` header, no direct IdP

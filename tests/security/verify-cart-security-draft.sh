@@ -29,19 +29,6 @@ has_gateway_cart_route() {
   return 1
 }
 
-has_spicedb_seed() {
-  if [ -f "$root/authorization-service/seed.relationships" ] \
-    && grep -q '^cart:alice-cart#owner@user:alice$' "$root/authorization-service/seed.relationships" \
-    && grep -q '^cart:bob-cart#owner@user:bob$' "$root/authorization-service/seed.relationships"; then
-    return 0
-  fi
-  return 1
-}
-
-is_local_mutation_profile() {
-  [ "$HARNESS_PROFILE" = "local" ] || [ "$HARNESS_PROFILE" = "test" ]
-}
-
 unavailable_reason() {
   case "$1" in
     SEC-NON-COMMERCE-AUD)
@@ -53,22 +40,13 @@ unavailable_reason() {
         printf 'non-commerce token fixture unavailable: add local/test-only fixture that fails closed without printing token material'
       fi
       ;;
-    SEC-SCOPE-WITHOUT-RELATIONSHIP)
+    SEC-CART-OWNER-ISOLATION)
       if ! has_cart_service; then
-        printf 'cart-service unavailable: ResourceAuthorizer has no cart endpoint to protect'
-      elif ! has_spicedb_seed; then
-        printf 'SpiceDB cart seed unavailable: alice-cart and bob-cart owner relationships required'
+        printf 'cart-service unavailable: no cart endpoint to protect'
+      elif ! has_gateway_cart_route; then
+        printf 'APISIX /api/cart route missing: route cart APIs through the BFF gateway'
       else
-        printf 'cross-user cart fixture unavailable: add local/test-only Alice-with-cart:read request against Bob cart'
-      fi
-      ;;
-    SEC-RELATIONSHIP-WITHOUT-SCOPE)
-      if ! has_cart_service; then
-        printf 'cart-service unavailable: ScopeAuthorizer has no cart endpoint to protect'
-      elif ! has_spicedb_seed; then
-        printf 'SpiceDB cart seed unavailable: alice-cart owner relationship required'
-      else
-        printf 'missing-scope fixture unavailable: add local/test-only owner token without required cart scope'
+        printf 'cross-user cart fixture unavailable: add local/test-only Alice-with-cart:read request against Bob cart (intrinsic owner_sub check denies, reported 404)'
       fi
       ;;
     SEC-OWNERSHIP-PROVISIONED-FOR-CALLER)
@@ -93,7 +71,7 @@ unavailable_reason() {
       if ! has_cart_service; then
         printf 'cart-service unavailable: no provisioning failure path exists to test'
       else
-        printf 'provisioning failure contract unavailable: add service test where AuthorizationClient.writeRelationship fails before save'
+        printf 'provisioning failure contract unavailable: add service test where owner-provisioning fails before save'
       fi
       ;;
     SEC-SPOOFED-IDENTITY-HEADERS)
@@ -114,15 +92,13 @@ unavailable_reason() {
         printf 'gateway overwrite fixture unavailable: add fake-browser-bearer request with masked evidence'
       fi
       ;;
-    SEC-RELATIONSHIP-REMOVAL-IMMEDIATE)
-      if ! is_local_mutation_profile; then
-        printf 'local/test mutation profile disabled: set HARNESS_PROFILE=local or test for revocation fixture'
-      elif ! has_cart_service; then
-        printf 'cart-service unavailable: no post-revocation read can be attempted'
-      elif ! has_spicedb_seed; then
-        printf 'SpiceDB cart seed unavailable: alice-cart owner relationship required before removal'
+    SEC-SECURITY-TRACE-EVIDENCE)
+      if ! has_cart_service; then
+        printf 'cart-service unavailable: no service trace can be produced'
+      elif ! has_gateway_cart_route; then
+        printf 'APISIX /api/cart route missing: cannot propagate the trace id through the gateway'
       else
-        printf 'relationship mutation fixture unavailable: add local/test-only remove-and-restore helper'
+        printf 'trace-evidence fixture unavailable: expose bounded read-only cart ladder evidence under the local test-fixture profile'
       fi
       ;;
     *)

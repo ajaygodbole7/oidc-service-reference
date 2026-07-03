@@ -57,15 +57,6 @@ has_payment_audience_config() {
   return 1
 }
 
-has_order_spicedb_schema() {
-  if [ -f "$root/authorization-service/schema.zed" ] \
-    && grep -q 'definition order' "$root/authorization-service/schema.zed" \
-    && grep -q 'permission cancel' "$root/authorization-service/schema.zed"; then
-    return 0
-  fi
-  return 1
-}
-
 unavailable_reason() {
   case "$1" in
     SEC-PAYMENT-NO-BROWSER-ROUTE)
@@ -100,8 +91,6 @@ unavailable_reason() {
         printf 'payment-service unavailable: duplicate payment authorization cannot be observed'
       elif ! has_gateway_order_route; then
         printf 'APISIX /api/orders route missing: checkout must run through the BFF gateway'
-      elif ! has_order_spicedb_schema; then
-        printf 'SpiceDB order schema unavailable: order read/cancel relationships required for checkout result'
       else
         printf 'checkout replay fixture unavailable: add same-key/same-body checkout proof with payment-call count evidence'
       fi
