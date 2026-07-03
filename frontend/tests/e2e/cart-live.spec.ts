@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { APP_ORIGIN, TOKEN_MATERIAL_RE, loginAs } from "./helpers";
+import { APP_ORIGIN, SEEDED_MUG_ID, TOKEN_MATERIAL_RE, loginAs } from "./helpers";
 
 type JsonResponse = {
   readonly url: string;
@@ -195,15 +195,15 @@ test("SEC-NO-RESOURCE-HIJACK: first add provisions a server-generated cart id ow
   expect(csrf, "XSRF-TOKEN cookie must be visible to the SPA for unsafe calls").not.toBe("");
   const csrfHeaders = { "X-XSRF-TOKEN": csrf };
 
-  // The client supplies a would-be cart id in productId; the server ignores it for the cart id
-  // and mints its own TSID, with owner_sub set to the authenticated caller only.
+  // Add a real seeded product. The client cannot choose the cart id (there is no cartId field) and
+  // cannot choose the price (there is no unitPrice field — the server resolves it from the catalog);
+  // the server mints its own TSID cart id with owner_sub set to the authenticated caller only.
   const create = await apiFetch(page, "/api/cart/items", {
     method: "POST",
     headers: { ...csrfHeaders, "Content-Type": "application/json" },
     body: JSON.stringify({
-      productId: "attacker-chosen-id",
-      quantity: 1,
-      unitPrice: 12.5
+      productId: SEEDED_MUG_ID,
+      quantity: 1
     })
   });
   expect(create.status).toBe(201);
@@ -211,7 +211,8 @@ test("SEC-NO-RESOURCE-HIJACK: first add provisions a server-generated cart id ow
 
   const created = JSON.parse(create.body) as { id?: unknown };
   expect(typeof created.id).toBe("string");
-  expect(created.id).not.toBe("attacker-chosen-id");
+  // The cart id is a server-minted TSID, distinct from the product id the client supplied.
+  expect(created.id).not.toBe(SEEDED_MUG_ID);
 
   const current = await apiFetch(page, "/api/cart");
   expect(current.status).toBe(200);

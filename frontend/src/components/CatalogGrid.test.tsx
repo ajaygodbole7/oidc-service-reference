@@ -106,7 +106,7 @@ describe("CatalogGrid", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /add/i })[0]!);
 
     await waitFor(() => {
-      expect(addCartItem).toHaveBeenCalledWith(firstProduct.id, 1, firstProduct.priceCents);
+      expect(addCartItem).toHaveBeenCalledWith(firstProduct.id, 1);
     });
   });
 

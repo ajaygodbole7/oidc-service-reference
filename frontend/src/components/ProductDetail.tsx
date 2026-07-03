@@ -107,7 +107,7 @@ function AddToCart({ product }: { readonly product: CatalogProduct }) {
       });
 
       try {
-        await addCartItem(product.id, quantity, product.priceCents);
+        await addCartItem(product.id, quantity);
         // Reconcile the optimistic guess with the authoritative server cart.
         await queryClient.invalidateQueries({ queryKey: cartQueryOptions().queryKey });
         return null;

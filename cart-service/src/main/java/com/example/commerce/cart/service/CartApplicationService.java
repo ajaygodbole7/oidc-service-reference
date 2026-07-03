@@ -3,6 +3,7 @@ package com.example.commerce.cart.service;
 import com.example.commerce.cart.domain.Cart;
 import com.example.commerce.cart.domain.CartId;
 import com.example.commerce.cart.domain.CartRepository;
+import com.example.commerce.cart.domain.Money;
 import com.example.commerce.cart.domain.ProductId;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
@@ -24,18 +25,23 @@ public final class CartApplicationService {
 
   private final CartRepository repository;
   private final ScopeAuthorizer scopeAuthorizer;
+  private final ProductCatalog productCatalog;
   private final Supplier<CartId> cartIdGenerator;
 
-  public CartApplicationService(CartRepository repository, ScopeAuthorizer scopeAuthorizer) {
-    this(repository, scopeAuthorizer, () -> new CartId(UUID.randomUUID().toString()));
+  public CartApplicationService(
+      CartRepository repository, ScopeAuthorizer scopeAuthorizer, ProductCatalog productCatalog) {
+    this(repository, scopeAuthorizer, productCatalog,
+        () -> new CartId(UUID.randomUUID().toString()));
   }
 
   public CartApplicationService(
       CartRepository repository,
       ScopeAuthorizer scopeAuthorizer,
+      ProductCatalog productCatalog,
       Supplier<CartId> cartIdGenerator) {
     this.repository = repository;
     this.scopeAuthorizer = scopeAuthorizer;
+    this.productCatalog = productCatalog;
     this.cartIdGenerator = cartIdGenerator;
   }
 
@@ -59,6 +65,12 @@ public final class CartApplicationService {
 
   public CartResult addItem(CommercePrincipal principal, AddItemCommand command) {
     DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, CART_WRITE);
+    // Price is a server-derived fact: resolve the authoritative unit price from the catalog. The
+    // caller supplies only the product id and quantity, so it can never dictate what it pays. An
+    // unknown product fails closed (422) rather than being added at a caller-chosen or zero price.
+    Money unitPrice = productCatalog.priceOf(command.productId())
+        .orElseThrow(() -> new ProductNotInCatalogException(
+            "product not found: " + command.productId().value()));
     Cart cart = repository.findByOwnerSub(principal.subject()).orElse(null);
     if (cart == null) {
       // First add: mint a server-generated id and set owner_sub to the authenticated caller.
@@ -66,7 +78,7 @@ public final class CartApplicationService {
       // client-supplied cart id is ignored.
       CartId cartId = cartIdGenerator.get();
       Cart created = new Cart(cartId, principal.subject(), List.of());
-      created.addItem(command.productId(), command.quantity(), command.unitPrice());
+      created.addItem(command.productId(), command.quantity(), unitPrice);
       try {
         repository.save(created);
         return new CartResult(created, List.of(scopeTrace, ownerMatchTrace(principal, created, WRITE)));
@@ -77,7 +89,7 @@ public final class CartApplicationService {
       }
     }
     DecisionTrace ownerTrace = ownerMatchTrace(principal, cart, WRITE);
-    cart.addItem(command.productId(), command.quantity(), command.unitPrice());
+    cart.addItem(command.productId(), command.quantity(), unitPrice);
     repository.save(cart);
     return new CartResult(cart, List.of(scopeTrace, ownerTrace));
   }

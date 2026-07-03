@@ -156,7 +156,7 @@ class CartApplicationServiceTest {
 
     CartResult result = service.addItem(
         principal("alice", "cart:write"),
-        new AddItemCommand(new ProductId("bob-cart"), new Quantity(1), Money.usd("12.50")));
+        new AddItemCommand(new ProductId("bob-cart"), new Quantity(1)));
 
     // The server-generated id is used; the attacker-chosen "bob-cart" is only a product id.
     assertThat(result.cart().id()).isEqualTo(new CartId("server-generated-cart"));
@@ -190,6 +190,34 @@ class CartApplicationServiceTest {
     assertThat(repository.findById(new CartId("alice-cart")).orElseThrow().items()).isEmpty();
   }
 
+  @Test
+  void add_item_prices_from_the_catalog_not_the_caller() {
+    RecordingCartRepository repository = new RecordingCartRepository(List.of());
+    CartApplicationService service = new CartApplicationService(
+        repository, new com.example.commerce.security.ScopeAuthorizer(),
+        productId -> Optional.of(Money.usd("7.25")), () -> new CartId("server-generated-cart"));
+
+    CartResult result = service.addItem(
+        principal("alice", "cart:write"), new AddItemCommand(new ProductId("sku-1"), new Quantity(1)));
+
+    // The stored price is the catalog's, resolved server-side — the caller never supplies it.
+    assertThat(result.cart().items()).singleElement()
+        .satisfies(item -> assertThat(item.unitPrice()).isEqualTo(Money.usd("7.25")));
+  }
+
+  @Test
+  void add_item_denies_a_product_the_catalog_does_not_carry() {
+    RecordingCartRepository repository = new RecordingCartRepository(List.of());
+    CartApplicationService service = new CartApplicationService(
+        repository, new com.example.commerce.security.ScopeAuthorizer(),
+        productId -> Optional.empty(), () -> new CartId("server-generated-cart"));
+
+    assertThatThrownBy(() -> service.addItem(
+        principal("alice", "cart:write"), new AddItemCommand(new ProductId("ghost"), new Quantity(1))))
+        .isInstanceOf(ProductNotInCatalogException.class);
+    assertThat(repository.saveCount()).isZero();
+  }
+
   private static CartApplicationService service(CartRepository repository) {
     return service(repository, () -> new CartId("generated-cart"));
   }
@@ -197,7 +225,14 @@ class CartApplicationServiceTest {
   private static CartApplicationService service(
       CartRepository repository, Supplier<CartId> cartIdGenerator) {
     return new CartApplicationService(
-        repository, new com.example.commerce.security.ScopeAuthorizer(), cartIdGenerator);
+        repository, new com.example.commerce.security.ScopeAuthorizer(), fixedCatalog(), cartIdGenerator);
+  }
+
+  // Fake catalog: every product resolves to a fixed server-side price, so add-to-cart tests exercise
+  // the authoritative-price path (price comes from the catalog, never the caller) without a live
+  // catalog-service.
+  private static ProductCatalog fixedCatalog() {
+    return productId -> Optional.of(Money.usd("12.50"));
   }
 
   private static CommercePrincipal principal(String subject, String... scopes) {
@@ -205,7 +240,7 @@ class CartApplicationServiceTest {
   }
 
   private static AddItemCommand addItemCommand() {
-    return new AddItemCommand(new ProductId("sku-1"), new Quantity(1), Money.usd("12.50"));
+    return new AddItemCommand(new ProductId("sku-1"), new Quantity(1));
   }
 
   private static RecordingCartRepository repository() {

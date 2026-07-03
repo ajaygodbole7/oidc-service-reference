@@ -90,9 +90,9 @@ describe("ProductDetail (pure presentational)", () => {
     fireEvent.click(screen.getByRole("button", { name: /increase quantity/i }));
     fireEvent.click(screen.getByRole("button", { name: /add to cart/i }));
 
-    // The Action calls addCartItem with (productId, quantity, unitPriceCents).
+    // The Action calls addCartItem with (productId, quantity); price is server-derived.
     await waitFor(() => {
-      expect(addCartItem).toHaveBeenCalledWith(sampleProduct.id, 2, sampleProduct.priceCents);
+      expect(addCartItem).toHaveBeenCalledWith(sampleProduct.id, 2);
     });
     // The button reverts out of its optimistic pending affordance once settled.
     await waitFor(() => {

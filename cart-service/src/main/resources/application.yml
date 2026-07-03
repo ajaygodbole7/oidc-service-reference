@@ -33,3 +33,7 @@ cart:
     issuer-uri: ${CART_OIDC_ISSUER_URI:http://localhost:8080/realms/oidc-service-reference}
     audience: ${CART_OIDC_AUDIENCE:commerce-api}
     jwks-uri: ${CART_OIDC_JWKS_URI:http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/certs}
+  catalog:
+    base-url: ${CART_CATALOG_BASE_URL:http://catalog-service:8084}
+    connect-timeout: ${CART_CATALOG_CONNECT_TIMEOUT:3s}
+    read-timeout: ${CART_CATALOG_READ_TIMEOUT:5s}

@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.commerce.cart.domain.Cart;
 import com.example.commerce.cart.domain.CartId;
 import com.example.commerce.cart.domain.CartRepository;
+import com.example.commerce.cart.domain.Money;
 import com.example.commerce.cart.service.CartApplicationService;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.ScopeAuthorizer;
@@ -27,7 +28,8 @@ class CartWebErrorHandlingTest {
 
   private final RecordingCartRepository repository = new RecordingCartRepository();
   private final CartApplicationService service =
-      new CartApplicationService(repository, new ScopeAuthorizer());
+      new CartApplicationService(repository, new ScopeAuthorizer(),
+          productId -> Optional.of(Money.usd("10.00")));
   private final MockMvc mockMvc = MockMvcBuilders
       .standaloneSetup(new CartController(service))
       .setControllerAdvice(new GlobalExceptionHandler(errorProperties()))
@@ -35,15 +37,14 @@ class CartWebErrorHandlingTest {
       .build();
 
   @Test
-  void rejects_unit_price_with_more_than_two_decimal_places_as_problem_json_400() throws Exception {
+  void rejects_non_positive_quantity_as_problem_json_400() throws Exception {
     mockMvc.perform(post("/api/cart/items")
             .requestAttr("commercePrincipal", principal())
             .contentType(MediaType.APPLICATION_JSON)
             .content("""
                 {
                   "productId": "sku-1",
-                  "quantity": 1,
-                  "unitPrice": 10.123
+                  "quantity": 0
                 }
                 """))
         .andExpect(status().isBadRequest())
@@ -61,8 +62,7 @@ class CartWebErrorHandlingTest {
             .content("""
                 {
                   "productId": "sku-1",
-                  "quantity": 1,
-                  "unitPrice": 10.12
+                  "quantity": 1
                 }
                 """))
         .andExpect(status().isCreated())

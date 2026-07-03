@@ -46,7 +46,7 @@ export function QuickAddToCart({ product }: QuickAddToCartProps) {
     });
 
     try {
-      await addCartItem(product.id, 1, product.priceCents);
+      await addCartItem(product.id, 1);
       await queryClient.invalidateQueries({ queryKey: cartQueryOptions().queryKey });
       return null;
     } catch (e) {

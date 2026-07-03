@@ -99,29 +99,6 @@ class CartEndpointErrorProblemTest {
             .content("""
                 {
                   "productId": "",
-                  "quantity": 1,
-                  "unitPrice": 10.00
-                }
-                """))
-        .andExpect(status().isBadRequest())
-        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(jsonPath("$.status").value(400))
-        .andExpect(jsonPath("$.type").value("https://errors.example.com/cart/validation-failed"))
-        .andExpect(jsonPath("$.title").value("Invalid request"))
-        .andExpect(jsonPath("$.detail").value("request validation failed"))
-        .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"));
-  }
-
-  @Test
-  void add_item_with_missing_unit_price_returns_rfc9457_400_validation_problem() throws Exception {
-    MockMvc mockMvc = mockMvc(new EmptyCartRepository());
-
-    mockMvc.perform(post("/api/cart/items")
-            .requestAttr("commercePrincipal", principal())
-            .contentType(MediaType.APPLICATION_JSON)
-            .content("""
-                {
-                  "productId": "sku-1",
                   "quantity": 1
                 }
                 """))
@@ -134,10 +111,39 @@ class CartEndpointErrorProblemTest {
         .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"));
   }
 
+  @Test
+  void add_item_for_a_product_not_in_the_catalog_returns_rfc9457_422() throws Exception {
+    // Price is server-derived from the catalog; a product the catalog does not carry fails closed
+    // (422) rather than being added at a caller-chosen or zero price.
+    CartApplicationService service = new CartApplicationService(
+        new EmptyCartRepository(), new ScopeAuthorizer(), productId -> Optional.empty());
+    MockMvc mockMvc = MockMvcBuilders
+        .standaloneSetup(new CartController(service))
+        .setControllerAdvice(new GlobalExceptionHandler(errorProperties()))
+        .setValidator(validator())
+        .build();
+
+    mockMvc.perform(post("/api/cart/items")
+            .requestAttr("commercePrincipal", principal())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {
+                  "productId": "ghost",
+                  "quantity": 1
+                }
+                """))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(422))
+        .andExpect(jsonPath("$.type").value("https://errors.example.com/cart/product-not-in-catalog"))
+        .andExpect(jsonPath("$.errorCode").value("PRODUCT_NOT_IN_CATALOG"));
+  }
+
   // ---- helpers
 
   private static MockMvc mockMvc(CartRepository repository) {
-    CartApplicationService service = new CartApplicationService(repository, new ScopeAuthorizer());
+    CartApplicationService service = new CartApplicationService(
+        repository, new ScopeAuthorizer(), productId -> Optional.of(Money.usd("10.00")));
     return MockMvcBuilders
         .standaloneSetup(new CartController(service))
         .setControllerAdvice(new GlobalExceptionHandler(errorProperties()))

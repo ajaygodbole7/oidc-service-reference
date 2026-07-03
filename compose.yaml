@@ -118,6 +118,7 @@ services:
       CART_OIDC_ISSUER_URI: http://localhost:8080/realms/oidc-service-reference
       CART_OIDC_AUDIENCE: commerce-api
       CART_OIDC_JWKS_URI: http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/certs
+      CART_CATALOG_BASE_URL: http://catalog-service:8084
       CART_DATASOURCE_URL: jdbc:postgresql://postgres:5432/cart_db
       CART_DATASOURCE_USERNAME: ${POSTGRES_USER:-commerce}
       CART_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-LOCAL_DEV_POSTGRES_PASSWORD__CHANGE_BEFORE_DEPLOY}
@@ -126,6 +127,8 @@ services:
       keycloak:
         condition: service_healthy
       postgres:
+        condition: service_healthy
+      catalog-service:
         condition: service_healthy
     networks:
       - oidc-internal

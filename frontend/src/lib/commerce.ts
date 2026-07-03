@@ -137,17 +137,13 @@ export function emptyCart(): Cart {
 }
 
 // --- Mutations (all through callApi → CSRF + 401→login/step-up) -------------
-// The backend takes unitPrice as a 2-decimal BigDecimal string (e.g. 4299 cents
-// → "42.99"), so the add carries the price the user saw, not a re-derived one.
+// The add carries only the product id and quantity. Unit price is a server-derived
+// fact resolved from the catalog, so the browser never sends (and cannot choose) it.
 
-export async function addCartItem(
-  productId: string,
-  quantity: number,
-  unitPriceCents: number
-): Promise<Cart> {
+export async function addCartItem(productId: string, quantity: number): Promise<Cart> {
   const response = await callApi("/api/cart/items", {
     method: "POST",
-    body: { productId, quantity, unitPrice: formatPriceString(unitPriceCents) }
+    body: { productId, quantity }
   });
   if (!response.ok) throw new Error(`Add to cart failed (${response.status})`);
 

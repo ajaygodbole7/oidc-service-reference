@@ -45,8 +45,7 @@ class CartController {
       @Valid @RequestBody CartRequest.AddItem request) {
     AddItemCommand command = new AddItemCommand(
         new ProductId(request.productId()),
-        request.quantityValue(),
-        request.unitPriceValue());
+        request.quantityValue());
     return CartResponse.from(service.addItem(principal, command));
   }
 
