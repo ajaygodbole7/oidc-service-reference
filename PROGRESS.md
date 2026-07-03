@@ -22,6 +22,48 @@ Every session must leave these sections populated:
 
 ## Current slice
 
+Option A — remove SpiceDB; roles via IdP group membership -> claim (Entra/Okta/Auth0/Cognito analog)
+— COMMITTED 2026-07-02/03 (commits `8df5d27` removal, `95e8a4c` group-roles core). Human-directed,
+after the "why is SpiceDB here at all?" review: for this app's actual needs, coarse roles belong in
+the IdP as group-conferred token claims, not in a Zanzibar engine. SpiceDB is **removed entirely**;
+the ladder is now **three gates** (gateway session -> service JWT -> scope/role).
+
+- **SpiceDB gone**: 10 gate-4 classes deleted from `commerce-security-common` (ResourceAuthorizer,
+  AuthorizationClient, SpiceDb/InMemory clients, ResourceRef/SubjectRef/Permission/Relationship,
+  AuthorizationDecision/Unavailable); `DecisionTrace` keeps `scope()` + a new string-only `owner()`
+  factory. compose loses the spicedb + spicedb-migrate services, all `*_SPICEDB_*` env, and the
+  spicedb depends_on; postgres-init drops `spicedb_db`; the `authorization-service/` dir and the
+  `verify-spicedb-*`/`verify-cart-spicedb-live` scripts are deleted; verify-architecture/verify-all/
+  up.sh scrubbed. authzed + grpc deps removed.
+- **Roles via group membership**: Keycloak `/merchants` group -> `catalog:write` realm role; the
+  merchant is in the group with NO direct `catalog:write` (capability flows ONLY through membership);
+  `catalog:write` removed from requestable scopes so it never appears in the `scope` claim.
+  `CommerceJwtValidator` reads roles from a configurable claim path (default `realm_access.roles`) and
+  merges them with `scope` into one authority set, so `hasScope("catalog:write")` treats a
+  group-conferred role identically. The path is the only per-IdP seam (Keycloak `realm_access.roles`,
+  Entra `roles`/`groups`, Okta `groups`, Cognito `cognito:groups`, Auth0 namespaced) - documented.
+- **SEC/docs**: catalog keeps `SEC-CATALOG-ANONYMOUS-READ-ONLY` (non-merchant write now denied at the
+  scope gate); SpiceDB SEC cases removed. Docs/AGENTS/PLAN reframed to three gates + group-based
+  roles (stranger re-read, em-dash clean). Prior full SpiceDB/ReBAC reference preserved at git tag
+  `spicedb-rebac-reference`.
+
+Verification: **offline authoritative-green** - full reactor clean test (all 7 modules),
+`verify-architecture`, static checks. The NEW group-based authz is **live-proven**: `catalog-live`
+3/3 (merchant 201 via the group-conferred scope, alice 403 at the scope gate, anonymous read-only)
+on a warm stack, plus Keycloak token evidence (merchant `catalog:write` in `realm_access.roles`, NOT
+in `scope`; alice has neither). BLOCKER (environment, not code): a single clean full `verify-live-all`
+/ full browser battery run could not be obtained - the Docker host is resource-starved after this long
+session and APISIX login-redirect timeouts are continuous (the documented APISIX cold-start gotcha).
+Each SEC case passed in isolation/warm; the failures are all `page.waitForURL(KEYCLOAK_AUTH_RE)`
+login timeouts that hop between cases, never authz-logic failures. Next action: on a fresh/warm stack
+(`scripts/up.sh`, let APISIX bind, do NOT restart it mid-run), run `LIVE_ALL_SKIP_UP=1 sh
+scripts/verify-live-all.sh` + the browser specs for the final green.
+
+Also fixed this session: a stale `auth-service` container was requesting `catalog:write` in
+`OIDC_SCOPES` (Keycloak `invalid_scope` -> login 400); force-recreating auth-service with the
+corrected compose scopes resolved it. If login 400s with "Invalid scopes ... catalog:write",
+recreate auth-service (no host `OIDC_SCOPES` override should include catalog:write).
+
 Authz doctrine coherence pass: "ReBAC only where genuinely relational (store management)" —
 ACCEPTED + COMMITTED 2026-07-02 (commits `92ab9f7` code, `ceb3bf7` docs, `23c0d3e` SEC harness).
 Human-directed. The repo's framing moved OFF "SpiceDB four-gate ReBAC is the centerpiece" to the
