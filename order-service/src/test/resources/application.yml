@@ -11,3 +11,7 @@ order:
     authorize-uri: https://payment.example.test/internal/payments/authorize
     token-uri: https://issuer.example.test/realms/test/protocol/openid-connect/token
     client-secret: TEST_SERVICE_CLIENT_SECRET
+  cart:
+    snapshot-uri: https://cart.example.test/internal/carts/by-subject/{subject}
+    token-uri: https://issuer.example.test/realms/test/protocol/openid-connect/token
+    client-secret: TEST_SERVICE_CLIENT_SECRET

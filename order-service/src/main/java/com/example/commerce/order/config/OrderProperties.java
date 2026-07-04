@@ -1,5 +1,6 @@
 package com.example.commerce.order.config;
 
+import com.example.commerce.security.CommerceJwtValidator;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -30,12 +31,19 @@ public class OrderProperties {
   @Valid
   private final Payment payment = new Payment();
 
+  @Valid
+  private final Cart cart = new Cart();
+
   public Oidc getOidc() {
     return oidc;
   }
 
   public Payment getPayment() {
     return payment;
+  }
+
+  public Cart getCart() {
+    return cart;
   }
 
   /** Token-validation settings for the edge JWT filter. */
@@ -49,6 +57,9 @@ public class OrderProperties {
 
     @NotNull
     private URI jwksUri = URI.create("about:blank");
+
+    @NotBlank
+    private String rolesClaimPath = CommerceJwtValidator.DEFAULT_ROLES_CLAIM_PATH;
 
     public String getIssuerUri() {
       return issuerUri;
@@ -72,6 +83,84 @@ public class OrderProperties {
 
     public void setJwksUri(URI jwksUri) {
       this.jwksUri = jwksUri;
+    }
+
+    public String getRolesClaimPath() {
+      return rolesClaimPath;
+    }
+
+    public void setRolesClaimPath(String rolesClaimPath) {
+      this.rolesClaimPath = rolesClaimPath;
+    }
+  }
+
+  /** Service-to-service cart snapshot client settings. */
+  public static class Cart {
+
+    @NotBlank
+    private String snapshotUri = "http://localhost:8083/internal/carts/by-subject/{subject}";
+
+    @NotBlank
+    private String tokenUri = "";
+
+    @NotBlank
+    private String clientId = "order-service";
+
+    @NotBlank
+    private String clientSecret = "";
+
+    @NotNull
+    private Duration connectTimeout = Duration.ofSeconds(3);
+
+    @NotNull
+    private Duration readTimeout = Duration.ofSeconds(5);
+
+    public String getSnapshotUri() {
+      return snapshotUri;
+    }
+
+    public void setSnapshotUri(String snapshotUri) {
+      this.snapshotUri = snapshotUri;
+    }
+
+    public String getTokenUri() {
+      return tokenUri;
+    }
+
+    public void setTokenUri(String tokenUri) {
+      this.tokenUri = tokenUri;
+    }
+
+    public String getClientId() {
+      return clientId;
+    }
+
+    public void setClientId(String clientId) {
+      this.clientId = clientId;
+    }
+
+    public String getClientSecret() {
+      return clientSecret;
+    }
+
+    public void setClientSecret(String clientSecret) {
+      this.clientSecret = clientSecret;
+    }
+
+    public Duration getConnectTimeout() {
+      return connectTimeout;
+    }
+
+    public void setConnectTimeout(Duration connectTimeout) {
+      this.connectTimeout = connectTimeout;
+    }
+
+    public Duration getReadTimeout() {
+      return readTimeout;
+    }
+
+    public void setReadTimeout(Duration readTimeout) {
+      this.readTimeout = readTimeout;
     }
   }
 

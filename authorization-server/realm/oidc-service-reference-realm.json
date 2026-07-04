@@ -263,6 +263,15 @@
       }
     },
     {
+      "name": "carts:read",
+      "description": "Read cart snapshots from Cart Service for Order Service checkout.",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
       "name": "orders:read",
       "description": "Read the caller's own orders.",
       "protocol": "openid-connect",
@@ -323,6 +332,28 @@
           "consentRequired": false,
           "config": {
             "included.custom.audience": "payment-service",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cart.audience",
+      "description": "Adds cart-service to access-token aud claim for order-to-cart S2S.",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-mapper-cart-service",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "cart-service",
             "id.token.claim": "false",
             "access.token.claim": "true"
           }
@@ -439,7 +470,7 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "defaultClientScopes": ["payment.audience", "payments:authorize"]
+      "defaultClientScopes": ["payment.audience", "payments:authorize", "cart.audience", "carts:read"]
     }
   ]
 }

@@ -23,6 +23,21 @@ function loginAsAlice(page: Page): Promise<void> {
   return loginAs(page, "alice");
 }
 
+async function emptyTheCart(page: Page): Promise<void> {
+  await page.goto("/cart");
+  const anyRemove = page.getByRole("button", { name: /^remove/i });
+  await expect(page.getByText("Your cart is empty").or(anyRemove.first())).toBeVisible({
+    timeout: 15000
+  });
+  for (let i = 0; i < 12; i++) {
+    const count = await anyRemove.count();
+    if (count === 0) break;
+    await anyRemove.first().click();
+    await expect(anyRemove).toHaveCount(count - 1, { timeout: 10000 });
+  }
+  await expect(page.getByText("Your cart is empty")).toBeVisible();
+}
+
 function installSameOriginJsonCapture(page: Page): {
   readonly responses: readonly JsonResponse[];
 } {
@@ -86,8 +101,7 @@ test("SEC-CART-OWNER-ISOLATION: owner reads her own cart; a non-owner requesting
   // alice owns alice-cart: her current cart loads through APISIX (no token material leaks),
   // and a targeted GET of her own cart id succeeds.
   await loginAsAlice(page);
-  await page.goto("/cart");
-  await expect(page.getByText("Your cart is empty")).toBeVisible();
+  await emptyTheCart(page);
 
   await expect
     .poll(

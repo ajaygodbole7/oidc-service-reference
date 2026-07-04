@@ -204,7 +204,11 @@ public final class CommerceJwtValidator implements TokenValidator {
     if (path == null || path.isBlank()) {
       return List.of();
     }
-    return Arrays.stream(path.trim().split("\\.")).filter(s -> !s.isBlank()).toList();
+    String trimmed = path.trim();
+    if (trimmed.contains("://")) {
+      return List.of(trimmed);
+    }
+    return Arrays.stream(trimmed.split("\\.")).filter(s -> !s.isBlank()).toList();
   }
 
   private static @Nullable String stringClaim(JWTClaimsSet claims, String name) {

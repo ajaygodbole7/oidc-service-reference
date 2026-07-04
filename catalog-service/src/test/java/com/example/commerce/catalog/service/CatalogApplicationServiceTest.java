@@ -181,6 +181,21 @@ class CatalogApplicationServiceTest {
   }
 
   @Test
+  void update_unknown_product_without_catalog_write_scope_is_still_denied_at_scope_gate() {
+    RecordingProductRepository repository = repository();
+    CatalogApplicationService service = service(repository);
+
+    assertThatThrownBy(() -> service.updateProduct(
+            principal("alice"),
+            new ProductId("does-not-exist"),
+            updateCommand()))
+        .isInstanceOf(AuthorizationDeniedException.class)
+        .hasMessageContaining("missing required scope catalog:write");
+
+    assertThat(repository.saveCount()).isZero();
+  }
+
+  @Test
   void update_product_with_catalog_write_scope_saves_and_returns_scope_trace() {
     RecordingProductRepository repository = repository();
     CatalogApplicationService service = service(repository);

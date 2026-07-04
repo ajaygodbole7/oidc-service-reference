@@ -504,6 +504,37 @@ watched runs:
 
 ## Verifier status
 
+Cart/order integration and live E2E hardening — ACCEPTED 2026-07-04:
+
+```sh
+git diff --check
+sh scripts/verify-commerce-security-common.sh
+sh scripts/verify-architecture.sh
+SMOKE_SKIP_DISCOVERY=1 sh authorization-server/tests/smoke.sh
+sh scripts/verify-all.sh
+sh scripts/verify-frontend.sh
+sh scripts/verify-live-all.sh
+E2E_FULL_STACK=1 pnpm exec playwright test tests/e2e --workers=1
+pnpm run typecheck
+LIVE_ALL_SKIP_UP=1 sh scripts/verify-live-all.sh
+```
+
+Results:
+- `verify-all.sh` EXIT 0: commerce-security-common 30, commerce-web-starter 23,
+  cart-service 37, catalog-service 39, order-service 62, payment-service 20, plus
+  architecture/static harness gates.
+- `verify-frontend.sh` EXIT 0: ESLint 0 errors (2 existing shadcn fast-refresh warnings),
+  TypeScript clean, Vitest 72/72, production bundle, auth Playwright 1 passed / 1 stack-gated skip.
+- `verify-live-all.sh` EXIT 0 after resetting a stale local Postgres dev volume whose Flyway
+  checksum predated recent migration comments; clean-volume live acceptance passed cart, catalog,
+  payment, and checkout idempotency/collision gates.
+- Full browser E2E EXIT 0: 16 passed / 2 scenario-gated skipped. The first full run exposed two
+  order-dependent harness assumptions; cart-live now empties the cart before isolation assertions and
+  catalog-live uses per-run unique merchant SKUs. The final live rerun after those fixes also passed.
+- Environment notes: Docker Desktop was running; Docker access required sandbox escalation.
+  Local shell Node is v24.x while frontend `package.json` requests Node 26.3.0, so pnpm emits an
+  engine warning. Disk remained tight at about 4.2 GiB free after the run.
+
 Code-review N+1 / security fixes — ACCEPTED + PUSHED 2026-06-30 (commits 2e7b690 + ESLint fix):
 
 ```sh
@@ -1133,6 +1164,9 @@ verification.
 
 ## Blockers
 
+- Host disk is still the practical constraint: after the 2026-07-04 full offline, live, and browser
+  E2E run, `/System/Volumes/Data` had about 4.2 GiB free. Do not start another cold full-stack build
+  without checking disk first. Prefer warm-stack `LIVE_ALL_SKIP_UP=1` loops when iterating.
 - Host disk remains the dominant constraint (Mac ~99% full). The 2026-06-22 session BRICKED once at
   ENOSPC (~265 MiB free) mid-battery and recovered via `docker system prune -af` + VM TRIM. Reliable
   recipe before a full live run: `docker system prune -af --volumes` (also yields a pristine DB), then
@@ -1152,16 +1186,14 @@ verification.
 
 ## Session handoff
 
-All PLAN slices are accepted and fully live-verified. The merchant catalog UI + catalog-card quick-add +
-order history slice is ACCEPTED on this host (OrbStack runtime, 132 GiB free). Two follow-up defects
-from that slice are also fixed and committed (86e6d06, 8a42407): the `CommercePrincipalFilter` trailing-
-slash bug (GET /api/orders bypassed gate 2 → 401) and the `listOrders` `requireAllowed` → `filterAllowed`
-fix (orders orphaned by SpiceDB restart no longer throw 403 on the list endpoint; fail-closed for
-unavailability still holds). e2e test helpers consolidated into `frontend/tests/e2e/helpers.ts`. Stack
-is currently UP (live run just completed). Tear down with `sh scripts/down.sh` when done. The Docker
-runtime on this host is OrbStack (`~/.orbstack/run/docker.sock`); set DOCKER_HOST +
-TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE accordingly for Testcontainers runs.
-No outstanding slices or findings. The reference is feature-complete. Next work is on human direction.
+2026-07-04 Codex session accepted the cart/order integration hardening and full E2E rerun. Code fixes
+are ready for the accepted-slice local commit: Auth0-style URL namespaced role claims are supported, cart fails closed on
+invalid catalog prices, catalog update checks merchant authority before existence, order checkout reads
+the real cart service through a client-credentials internal endpoint, and E2E specs no longer depend on
+suite ordering or static merchant SKUs. All requested tests passed, including `verify-all.sh`,
+`verify-frontend.sh`, `verify-live-all.sh`, and the full Playwright E2E directory. Stack should be torn
+down after this session to protect disk. No outstanding correctness findings from this pass; next work is
+on human direction.
 
 ## Session log
 
@@ -1748,3 +1780,15 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   modules + enforcer + static + smoke + architecture); `verify-live-all.sh` EXIT 0 (cart 5/5,
   catalog 3/3, payment 3, checkout 2); browser E2E 12 passed / 0 failed (2 scenario-gated skips
   covered by the SEC harness). Stack torn down.
+- 2026-07-04 07:50 PDT — Codex — fixed the remaining integration issues and ran the full requested
+  verifier set. Changes: CommerceJwtValidator treats URL namespaced claim paths as one claim; cart's
+  product catalog client fails closed on null/invalid price data; catalog update runs the authority gate
+  before product existence; cart exposes a service-token-only internal current-cart snapshot endpoint;
+  order checkout uses `order-service` client credentials to fetch the real cart snapshot instead of an
+  in-memory fixture; Keycloak realm/smoke/compose config grant `order-service` the `cart-service`
+  audience and `carts:read`; browser E2E specs seed checkout carts explicitly, empty carts where needed,
+  and use unique merchant SKUs. Watched gates: `git diff --check`; security common; architecture; realm
+  smoke; `verify-all.sh` EXIT 0; `verify-frontend.sh` EXIT 0; clean-volume `verify-live-all.sh` EXIT 0;
+  full Playwright E2E directory 16 passed / 2 skipped; final `LIVE_ALL_SKIP_UP=1 verify-live-all.sh`
+  EXIT 0. A stale local Postgres dev volume caused the first live boot to hit a Flyway checksum mismatch;
+  resetting the local dev volume fixed it. Disk remained tight at about 4.2 GiB free.

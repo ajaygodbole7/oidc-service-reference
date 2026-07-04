@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { TOKEN_MATERIAL_RE, loginAs } from "./helpers";
+import { SEEDED_MUG_ID, TOKEN_MATERIAL_RE, loginAs } from "./helpers";
 
 type FetchResult = { readonly status: number; readonly body: string };
+const HARNESS_RUN_ID = process.env.ORDER_PAYMENT_HARNESS_RUN_ID ?? `local-${Date.now().toString(36)}`;
 
 async function csrfHeaders(page: Page): Promise<Record<string, string>> {
   const csrf = await page.evaluate(() => {
@@ -31,7 +32,17 @@ function checkoutBody(paymentMethodId: string, shippingPostalCode: string): stri
 }
 
 function harnessKey(suffix: string): string {
-  return `${process.env.ORDER_PAYMENT_HARNESS_RUN_ID ?? "local"}-${suffix}`;
+  return `${HARNESS_RUN_ID}-${suffix}`;
+}
+
+async function addSeededMugToCart(page: Page, csrf: Record<string, string>): Promise<void> {
+  const add = await apiFetch(page, "/api/cart/items", {
+    method: "POST",
+    headers: { ...csrf, "Content-Type": "application/json" },
+    body: JSON.stringify({ productId: SEEDED_MUG_ID, quantity: 1 })
+  });
+  expect(add.status).toBe(201);
+  expect(add.body).not.toMatch(TOKEN_MATERIAL_RE);
 }
 
 test("SEC-CHECKOUT-IDEMPOTENT-REPLAY: same key + same body returns the same order", async ({
@@ -41,6 +52,7 @@ test("SEC-CHECKOUT-IDEMPOTENT-REPLAY: same key + same body returns the same orde
 
   await loginAs(page, "alice");
   const csrf = await csrfHeaders(page);
+  await addSeededMugToCart(page, csrf);
   const key = harnessKey("idem-replay");
   const body = checkoutBody("pm-card-1", "94105");
 
@@ -72,6 +84,7 @@ test("SEC-CHECKOUT-IDEMPOTENCY-COLLISION: same key + different body is rejected 
 
   await loginAs(page, "alice");
   const csrf = await csrfHeaders(page);
+  await addSeededMugToCart(page, csrf);
   const key = harnessKey("idem-collision");
 
   const first = await apiFetch(page, "/api/orders/checkout", {

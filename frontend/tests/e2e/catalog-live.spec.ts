@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { TOKEN_MATERIAL_RE, SEEDED_MUG_ID, loginAs } from "./helpers";
 
 type FetchResult = { readonly status: number; readonly body: string };
+const CATALOG_RUN_ID = process.env.CATALOG_SECURITY_RUN_ID ?? Date.now().toString(36);
 
 async function csrfHeaders(page: Page): Promise<Record<string, string>> {
   const csrf = await page.evaluate(() => {
@@ -30,8 +31,8 @@ async function apiFetch(page: Page, path: string, init: RequestInit = {}): Promi
 // the TSID and returns it in the response. `label` only seeds the sku/name.
 function newProductBody(label: string): string {
   return JSON.stringify({
-    sku: `SKU-${label}`,
-    name: `Live ${label}`,
+    sku: `SKU-${CATALOG_RUN_ID}-${label}`,
+    name: `Live ${label} ${CATALOG_RUN_ID}`,
     price: 19.99,
     inventoryStatus: "IN_STOCK"
   });

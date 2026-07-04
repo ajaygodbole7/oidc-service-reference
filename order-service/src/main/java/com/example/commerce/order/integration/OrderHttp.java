@@ -21,6 +21,14 @@ public final class OrderHttp {
   }
 
   public static RestClient paymentClient(Duration connectTimeout, Duration readTimeout) {
+    return client(connectTimeout, readTimeout);
+  }
+
+  public static RestClient cartClient(Duration connectTimeout, Duration readTimeout) {
+    return client(connectTimeout, readTimeout);
+  }
+
+  private static RestClient client(Duration connectTimeout, Duration readTimeout) {
     SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(connectTimeout);
     factory.setReadTimeout(readTimeout);

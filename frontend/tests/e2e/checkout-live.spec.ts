@@ -37,7 +37,7 @@ test("checkout slice: add to cart through the three-gate ladder, place order, se
   // Start from a known-empty cart (a prior run may have left items; checkout does not clear).
   await emptyTheCart(page);
 
-  // 1. Add a real seeded product from its detail page -> POST /api/cart/items (gates 2/3/4).
+  // 1. Add a real seeded product from its detail page -> POST /api/cart/items.
   await page.goto(`/products/${SEEDED_MUG_ID}`);
   await expect(page.getByRole("button", { name: /add to cart/i })).toBeVisible();
   await expect(page.getByText(/starter mug/i)).toBeVisible();
@@ -61,6 +61,10 @@ test("checkout slice: add to cart through the three-gate ladder, place order, se
   const orderId = page.url().split("/orders/")[1];
   expect(orderId, "confirmation URL carries an order id").toBeTruthy();
   await expect(page.getByText(orderId!)).toBeVisible();
+  const orderItems = page.getByRole("list", { name: "Order items" });
+  await expect(orderItems).toContainText(/starter mug/i);
+  await expect(orderItems).toContainText(/1\s*·\s*\$12\.50/);
+  await expect(page.getByText("Total").locator("..")).toContainText("$12.50");
 
   // 5. Token boundary across the new flows: no token material in storage, cookies, or the DOM.
   const browserState = await page.evaluate(() => {

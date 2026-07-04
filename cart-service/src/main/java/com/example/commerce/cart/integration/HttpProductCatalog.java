@@ -37,8 +37,12 @@ public final class HttpProductCatalog implements ProductCatalog {
           .uri(baseUrl + "/api/catalog/products/{productId}", productId.value())
           .retrieve()
           .body(CatalogProductResponse.class);
-      if (product == null || product.currency() == null) {
+      if (product == null) {
         return Optional.empty();
+      }
+      if (product.currency() == null || product.currency().isBlank()
+          || product.priceCents() == null || product.priceCents() < 0) {
+        throw new ServiceUnavailableException("catalog-unavailable", "product catalog returned invalid price data");
       }
       BigDecimal amount = BigDecimal.valueOf(product.priceCents()).movePointLeft(2);
       return Optional.of(new Money(amount, product.currency()));
@@ -58,7 +62,7 @@ public final class HttpProductCatalog implements ProductCatalog {
       @Nullable String sku,
       @Nullable String name,
       @Nullable String currency,
-      long priceCents,
+      @Nullable Long priceCents,
       @Nullable String inventoryStatus) {
   }
 }

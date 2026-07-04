@@ -61,8 +61,8 @@ public final class CatalogApplicationService {
 
   public CatalogResult updateProduct(
       CommercePrincipal principal, ProductId productId, UpdateProductCommand command) {
-    Product current = getProduct(productId);
     DecisionTrace trace = requireCatalogWrite(principal);
+    Product current = getProduct(productId);
     Product updated = current.update(command.name(), command.price(), command.inventoryStatus());
     repository.save(updated);
     return new CatalogResult(updated, trace);

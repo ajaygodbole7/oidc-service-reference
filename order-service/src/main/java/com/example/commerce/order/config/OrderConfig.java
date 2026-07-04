@@ -1,6 +1,7 @@
 package com.example.commerce.order.config;
 
 import com.example.commerce.order.domain.OrderRepository;
+import com.example.commerce.order.integration.HttpCartLookup;
 import com.example.commerce.order.integration.HttpPaymentClient;
 import com.example.commerce.order.integration.OrderHttp;
 import com.example.commerce.order.integration.RetryingPaymentClient;
@@ -8,7 +9,6 @@ import com.example.commerce.order.persistence.OrderIdempotencyRowRepository;
 import com.example.commerce.order.persistence.OrderRowRepository;
 import com.example.commerce.order.persistence.PostgresIdempotencyRepository;
 import com.example.commerce.order.persistence.PostgresOrderRepository;
-import com.example.commerce.order.persistence.InMemoryCartLookup;
 import com.example.commerce.order.service.CartLookup;
 import com.example.commerce.order.service.IdempotencyRepository;
 import com.example.commerce.order.service.OrderApplicationService;
@@ -34,8 +34,15 @@ class OrderConfig {
   }
 
   @Bean
-  CartLookup cartLookup() {
-    return InMemoryCartLookup.withLocalFixtures();
+  CartLookup cartLookup(OrderProperties properties) {
+    OrderProperties.Cart cart = properties.getCart();
+    RestClient http = OrderHttp.cartClient(cart.getConnectTimeout(), cart.getReadTimeout());
+    return new HttpCartLookup(
+        http,
+        cart.getSnapshotUri(),
+        cart.getTokenUri(),
+        cart.getClientId(),
+        cart.getClientSecret());
   }
 
   @Bean
@@ -73,7 +80,8 @@ class OrderConfig {
   @Bean
   CommerceJwtValidator commerceJwtValidator(OrderProperties properties) {
     OrderProperties.Oidc oidc = properties.getOidc();
-    return CommerceJwtValidator.fromJwksUri(oidc.getIssuerUri(), oidc.getAudience(), oidc.getJwksUri());
+    return CommerceJwtValidator.fromJwksUri(
+        oidc.getIssuerUri(), oidc.getAudience(), oidc.getJwksUri(), oidc.getRolesClaimPath());
   }
 
   @Bean

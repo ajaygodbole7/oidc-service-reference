@@ -148,6 +148,10 @@ assert(service.defaultClientScopes.includes("payment.audience"),
        "order-service default scopes must include payment.audience");
 assert(service.defaultClientScopes.includes("payments:authorize"),
        "order-service default scopes must include payments:authorize");
+assert(service.defaultClientScopes.includes("cart.audience"),
+       "order-service default scopes must include cart.audience");
+assert(service.defaultClientScopes.includes("carts:read"),
+       "order-service default scopes must include carts:read");
 assert(!service.defaultClientScopes.includes("api.audience"),
        "order-service client-credentials token must not default to commerce-api audience");
 assert(!service.defaultClientScopes.includes("service.jobs"),

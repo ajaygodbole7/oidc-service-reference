@@ -169,6 +169,21 @@ class CommerceJwtValidatorTest {
     assertThat(principal.hasScope("catalog:write")).isTrue();
   }
 
+  @Test
+  void url_namespaced_roles_claim_path_is_treated_as_one_claim_name() throws Exception {
+    // Auth0 commonly emits roles/permissions in a URL-shaped custom claim. Dots in the host are
+    // part of the claim name, not nested-path separators.
+    CommerceJwtValidator auth0Shape =
+        new CommerceJwtValidator(ISSUER, AUDIENCE, jwks, "https://example.test/roles");
+    JWTClaimsSet claims = base()
+        .claim("https://example.test/roles", List.of("catalog:write"))
+        .build();
+
+    CommercePrincipal principal = auth0Shape.validate(sign(signingKey, JOSEObjectType.JWT, claims));
+
+    assertThat(principal.hasScope("catalog:write")).isTrue();
+  }
+
   // --- helpers ---
 
   private static JWTClaimsSet.Builder base() {

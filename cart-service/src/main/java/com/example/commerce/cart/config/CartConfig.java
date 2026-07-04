@@ -9,6 +9,7 @@ import com.example.commerce.cart.persistence.PostgresCartRepository;
 import com.example.commerce.cart.service.CartApplicationService;
 import com.example.commerce.cart.service.ProductCatalog;
 import com.example.commerce.security.CommerceJwtValidator;
+import com.example.commerce.security.ServiceJwtValidator;
 import com.example.commerce.security.ScopeAuthorizer;
 import com.example.commerce.web.tsid.TsidGenerator;
 import org.springframework.context.annotation.Bean;
@@ -32,7 +33,19 @@ class CartConfig {
   @Bean
   CommerceJwtValidator commerceJwtValidator(CartProperties properties) {
     CartProperties.Oidc oidc = properties.oidc();
-    return CommerceJwtValidator.fromJwksUri(oidc.issuerUri().toString(), oidc.audience(), oidc.jwksUri());
+    return CommerceJwtValidator.fromJwksUri(
+        oidc.issuerUri().toString(), oidc.audience(), oidc.jwksUri(), oidc.rolesClaimPath());
+  }
+
+  @Bean
+  ServiceJwtValidator serviceJwtValidator(CartProperties properties) {
+    CartProperties.Internal internal = properties.internal();
+    return ServiceJwtValidator.fromJwksUri(
+        internal.issuerUri().toString(),
+        internal.audience(),
+        internal.expectedClientId(),
+        internal.requiredScope(),
+        internal.jwksUri());
   }
 
   @Bean

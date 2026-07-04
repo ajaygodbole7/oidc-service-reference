@@ -118,6 +118,12 @@ services:
       CART_OIDC_ISSUER_URI: http://localhost:8080/realms/oidc-service-reference
       CART_OIDC_AUDIENCE: commerce-api
       CART_OIDC_JWKS_URI: http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/certs
+      CART_OIDC_ROLES_CLAIM_PATH: realm_access.roles
+      CART_INTERNAL_ISSUER_URI: http://localhost:8080/realms/oidc-service-reference
+      CART_INTERNAL_AUDIENCE: cart-service
+      CART_INTERNAL_EXPECTED_CLIENT_ID: order-service
+      CART_INTERNAL_REQUIRED_SCOPE: carts:read
+      CART_INTERNAL_JWKS_URI: http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/certs
       CART_CATALOG_BASE_URL: http://catalog-service:8084
       CART_DATASOURCE_URL: jdbc:postgresql://postgres:5432/cart_db
       CART_DATASOURCE_USERNAME: ${POSTGRES_USER:-commerce}
@@ -210,6 +216,11 @@ services:
       ORDER_OIDC_ISSUER_URI: http://localhost:8080/realms/oidc-service-reference
       ORDER_OIDC_AUDIENCE: commerce-api
       ORDER_OIDC_JWKS_URI: http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/certs
+      ORDER_OIDC_ROLES_CLAIM_PATH: realm_access.roles
+      ORDER_CART_SNAPSHOT_URI: http://cart-service:8083/internal/carts/by-subject/{subject}
+      ORDER_CART_TOKEN_URI: http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/token
+      ORDER_CART_CLIENT_ID: order-service
+      ORDER_CART_CLIENT_SECRET: ${ORDER_CART_CLIENT_SECRET:-LOCAL_DEV_SERVICE_CLIENT_SECRET__CHANGE_BEFORE_DEPLOY}
       ORDER_PAYMENT_AUTHORIZE_URI: http://payment-service:8085/internal/payments/authorize
       ORDER_PAYMENT_TOKEN_URI: http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/token
       ORDER_PAYMENT_CLIENT_ID: order-service
@@ -224,6 +235,8 @@ services:
       postgres:
         condition: service_healthy
       payment-service:
+        condition: service_healthy
+      cart-service:
         condition: service_healthy
     networks:
       - oidc-internal
