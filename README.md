@@ -1,141 +1,203 @@
 # oidc-service-reference
 
-A teaching reference — not a product — for a commerce backend that authorizes every request
-through a three-gate ladder on a Backend-for-Frontend (BFF) OIDC foundation. It shows how a
-cookie-session SPA, an API gateway, OIDC service tokens, and coarse scopes/roles (conferred by
-IdP group membership) compose into one authorization path where every gate fails closed. It runs
-locally on Docker Compose; production concerns are documented as hardening, not built in (see
-[Status and scope](#status-and-scope)).
+A local-first teaching reference for building a real commerce app on a Backend-for-Frontend
+(BFF) OIDC foundation.
 
-The OIDC/BFF front door is adapted from
-[`oidc-reference`](https://github.com/ajaygodbole7/oidc-reference); this repo adds the commerce
-domain (cart, catalog, order, payment), coarse RBAC via IdP group membership, and intrinsic
-owner-identity checks for cart and order.
+The point of the repo is simple: product engineers should be able to build catalog, cart,
+checkout, order history, and merchant workflows without handling browser tokens, parsing JWTs in
+controllers, or re-solving authorization on every feature. The platform carries that work through a
+verified three-gate ladder:
 
-## The three-gate ladder
-
-Every `/api/**` request clears three independent gates before it reaches business logic. Each
-gate denies by default.
-
-1. **Gateway session.** APISIX resolves the opaque `__Host` session cookie to a server-side
-   session and injects the access token. The browser never receives a token.
-2. **Service JWT.** The target service validates the injected JWT (signature, `iss`, `exp`,
-   `aud=commerce-api`) with a focused Nimbus validator, not a catch-all resource server.
-3. **Coarse scope/role.** The application service requires the operation's capability, such as
-   `cart:write`, `catalog:write`, or `orders:read`. Capabilities are conferred by IdP group
-   membership (a user in the `merchants` group gets `catalog:write`) and read from a configurable
-   claim path.
-
-The gates are independent on purpose. A valid token with the wrong scope is denied at gate 3.
-Catalog writes need only the `catalog:write` capability at gate 3. Cart and order add an
-owner-identity check inside the application service: a non-owner targeting a cart or order id gets
-a 404. Persistence stores ownership columns as business data only; the owner check lives in the
-application service, never as a repository shortcut.
-
-## Architecture
-
-```
-browser (SPA, cookie only)
-  │  /auth/*, /api/**            no token in the browser
-  ▼
-APISIX gateway :9080  ──►  Auth Service :8081  ──►  Valkey :6379   (session store)
-  │  injects JWT                  confidential OIDC client; owns /auth/*, /internal/resolve
-  ▼
-cart :8083 · catalog :8084 · order :8086 · payment :8085
-  │  gates 2, 3 per request; cart/order add an in-service owner-identity check
-  └──►  Postgres :5432     per-service persistence
-
-Keycloak :8080            authorization server (issues user and service tokens; groups -> roles)
-order ──► payment         server-to-server, client-credentials, aud=payment-service
+```text
+gateway session -> service JWT -> scope/role
 ```
 
-- **Frontend** (Vite SPA): cookie-authenticated, talks only to `/auth/*` and `/api/**`. Holds
-  no tokens.
-- **APISIX**: browser ingress. Resolves the session, injects the bearer, validates the signed
-  double-submit CSRF token.
-- **Auth Service**: the confidential OIDC client. Owns `/auth/*`, the OAuth round trip, session
-  storage, and `/internal/resolve`.
-- **Domain services** (cart, catalog, order, payment): each runs the three-gate ladder and its
-  own business logic; cart and order add an owner-identity check.
-- **Keycloak, Valkey, Postgres**: authorization server (with groups conferring roles), session
-  store, persistence. Each is a swappable vendor.
+This repo adapts the proven BFF/OIDC front door from
+[`oidc-reference`](https://github.com/ajaygodbole7/oidc-reference), then adds real frontend screens,
+real domain services, Postgres persistence, client-credentials service calls, and security
+verification harnesses that prove the boundaries still hold.
 
-Payment Service has no browser route. Order Service calls it server-to-server with a
-client-credentials token whose `aud=payment-service`, never a user token.
+## What This Proves
 
-## API contract
+- The browser holds only an opaque `__Host` session cookie. Access tokens, refresh tokens, and
+  `id_token` never enter SPA-readable state.
+- APISIX resolves the session and injects the bearer token; services still validate the JWT
+  themselves.
+- Coarse capabilities come from IdP group membership as scopes/roles, read through a configurable
+  claim path. The local Keycloak `/merchants` group confers `catalog:write`.
+- Cart and order ownership are intrinsic data (`owner_sub`) checked in the application service.
+  Non-owner access to a targeted cart/order returns 404.
+- Order calls cart/payment server-to-server with client-credentials tokens. Payment has no browser
+  route and rejects user tokens.
+- Postgres, Flyway, optimistic locking, idempotency, RFC 9457 errors, and keyset pagination are in
+  the reference path, not hand-waved.
+- The harnesses are part of the teaching: static gates, live `SEC-*` gates, and browser E2E prove the
+  model end to end.
 
-**Cursor pagination.** The catalog list is keyset-paginated:
-`GET /api/catalog/products?cursor=&limit=`. `limit` defaults to 20 and is capped; the response
-returns the items plus a `nextCursor` (null on the last page). The cursor is an opaque base64url
-of the last row's sortable TSID id; hand it back as the next `cursor`. A blank or malformed
-cursor reads as the first page, never an error.
+## System Diagram
 
-**Errors.** Every service returns RFC 9457 ProblemDetail (`application/problem+json`): a `type`
-URI built from a per-error slug, plus `title`, `status`, `detail`, and the `errorCode`, `traceId`
-(from the request trace), and `timestamp` extensions. A 403 carries the safe scope reason only;
-the decision trace is logged server-side, never in the body. The gateway-filter 401 carries the
-same shape as a controller-raised error.
+```mermaid
+flowchart LR
+  Browser["React SPA<br/>cookie only<br/>no tokens"] -->|"GET /auth/*<br/>fetch /api/**"| Gateway["APISIX gateway<br/>session resolve<br/>CSRF<br/>bearer injection"]
+  Gateway -->|"internal resolve"| Auth["Auth Service<br/>confidential OIDC client"]
+  Auth --> Valkey["Valkey<br/>server-side sessions"]
+  Auth --> Keycloak["Keycloak<br/>users, groups, tokens"]
+  Gateway --> Cart["Cart Service<br/>JWT + scope + owner_sub"]
+  Gateway --> Catalog["Catalog Service<br/>anonymous read<br/>catalog:write for merchants"]
+  Gateway --> Order["Order Service<br/>JWT + scope + owner_sub<br/>checkout orchestration"]
+  Order -->|"client_credentials<br/>aud=cart-service"| Cart
+  Order -->|"client_credentials<br/>aud=payment-service"| Payment["Payment Service<br/>S2S only"]
+  Cart --> Postgres["Postgres<br/>per-service DBs"]
+  Catalog --> Postgres
+  Order --> Postgres
+  Payment --> Postgres
+```
 
-## Running locally
+## Request Flow
 
-Prerequisites: Docker, Node 26.3.0, pnpm 11.7.0, curl.
+```mermaid
+sequenceDiagram
+  participant B as Browser SPA
+  participant G as APISIX
+  participant A as Auth Service
+  participant S as Domain Service
+  participant DB as Postgres
+
+  B->>G: /api/... with __Host session cookie
+  G->>A: POST /internal/resolve
+  A-->>G: access token from server-side session
+  G->>G: strip unsafe identity and Authorization headers
+  G->>S: inject bearer + trace id
+  S->>S: gate 2 validate JWT
+  S->>S: gate 3 require scope/role
+  S->>S: cart/order check owner_sub when needed
+  S->>DB: read/write domain state
+  S-->>B: RFC 9457 errors or business response, never token material
+```
+
+## Quick Start
+
+Prerequisites:
+
+- Docker Desktop or compatible Docker runtime
+- Node.js `26.3.0`
+- pnpm `11.7.0` through Corepack
+- Java `26`
+- `curl`
 
 ```sh
-scripts/bootstrap.sh           # install frontend dependencies
-scripts/up.sh                  # render gateway config, build and start the stack
-cd frontend && pnpm run dev    # serve the SPA
+sh scripts/bootstrap.sh
+sh scripts/up.sh
+cd frontend && corepack pnpm run dev
 ```
 
-Open the SPA at http://127.0.0.1:5173 and sign in through Keycloak. The dev realm seeds users
-such as `alice` (password `alice`); commerce traffic flows through the gateway at
-http://127.0.0.1:9080. The Keycloak admin console is at http://localhost:8080 (`admin`/`admin`).
-Stop the stack with `scripts/down.sh`.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173).
 
-The local stack uses loud `CHANGE_BEFORE_DEPLOY` dev secrets and binds every port to loopback.
-A boot-time validator refuses to start with these secrets on a non-loopback bind.
+Seeded local users:
 
-## Verifying
+| User | Password | Role |
+| --- | --- | --- |
+| `alice` | `alice` | customer |
+| `bob` | `bob` | customer |
+| `merchant` | `merchant` | member of `/merchants`, receives `catalog:write` |
 
-Both layers gate on stable check IDs with bounded output; no tokens or secrets are printed.
+Local endpoints:
 
-| Command | What it covers |
+| Endpoint | Purpose |
 | --- | --- |
-| `scripts/verify-all.sh` | Static gates: version pins, per-service unit/contract tests, architecture boundaries, draft security cases. No live stack. |
-| `scripts/verify-architecture.sh` | Layering invariants by source inspection: domain purity, web never importing persistence, gates only at the service boundary, and the frontend token boundary. (Also runs inside `verify-all`.) |
-| `scripts/verify-frontend.sh` | Frontend lint, type-check, unit tests, build, and Playwright end-to-end. |
-| `scripts/verify-live-all.sh` | Live security gates against the running stack: every `SEC-*` case for cart, catalog, and order/payment in one orchestrated run. |
+| `http://127.0.0.1:5173` | Vite SPA |
+| `http://127.0.0.1:9080` | APISIX browser ingress |
+| `http://localhost:8080` | Keycloak admin console (`admin` / `admin`) |
 
-The live suite proves the ladder end to end: cross-user denial (non-owner cart/order gets 404),
-a non-merchant catalog write denied at the scope gate and a merchant write allowed,
-server-generated resource ids, gateway header stripping and bearer overwrite, payment audience
-isolation, checkout idempotency, and the standing invariant that no token reaches the browser.
+Stop the stack when done:
 
-## The token boundary
+```sh
+sh scripts/down.sh
+```
 
-The browser holds one opaque session cookie and nothing else. Access and refresh tokens live
-only in the server-side session store; the gateway injects the access token into `/api/**`
-requests after the browser is out of the picture. SPA source may not name tokens, set an
-`Authorization` header, call the IdP token endpoint, or write auth state to web storage.
-`scripts/verify-architecture.sh` enforces this statically and the live suite asserts it at
-runtime.
+For local operations, recovery, and disk guidance, see [docs/runbook.md](docs/runbook.md).
 
-## Status and scope
+## Verify It
 
-This is a local reference. It runs on Docker Compose with a single Keycloak realm and
-per-service Postgres databases. Production concerns (mTLS/SPIFFE, service mesh, RFC 8693 token
-exchange, multi-region, observability, supply-chain pinning, non-Keycloak IdP adapters) are
-documented as hardening guidance, not built into the default.
+Run the static gates first, then live/browser gates when Docker is healthy and there is enough disk
+headroom.
 
-## Documentation
+| Command | What it proves |
+| --- | --- |
+| `sh scripts/verify-all.sh` | Static verifier: version pins, unit/contract tests, architecture gates, security harness catalogs. |
+| `sh scripts/verify-frontend.sh` | Frontend lint, type-check, Vitest, production build, browser token-boundary E2E. |
+| `sh scripts/verify-live-all.sh` | Full live backend security acceptance against Compose: cart, catalog, order/payment, checkout idempotency. |
+| `E2E_FULL_STACK=1 pnpm exec playwright test tests/e2e --workers=1` | Full browser workflow suite against an already-running stack and Vite server. |
 
-- [docs/architecture.md](docs/architecture.md): components, request path, trust boundaries.
-- [docs/authorization-model.md](docs/authorization-model.md): the three-gate ladder and roles via IdP group membership.
-- [docs/token-model.md](docs/token-model.md): user and service tokens, the browser token boundary.
-- [docs/domain-modeling.md](docs/domain-modeling.md): the service layering and dependency rules.
-- [docs/security-behind-the-scenes.md](docs/security-behind-the-scenes.md): what you write vs what the platform does.
-- [docs/business-flows.md](docs/business-flows.md): browse, cart, checkout, order.
-- [docs/security-verification.md](docs/security-verification.md): the verify gates and the SEC/ARCH catalog.
-- [docs/threat-model.md](docs/threat-model.md): threats and the controls that stop them.
-- [docs/production-hardening.md](docs/production-hardening.md): what a real deployment adds.
-- [SECURITY.md](SECURITY.md): local security posture and the secret-sentinel boot check.
+`verify-live-all.sh` is intentionally heavy. It builds/boots the stack once and then runs every live
+`SEC-*` gate with bounded evidence. Reuse an already-running stack with:
+
+```sh
+LIVE_ALL_SKIP_UP=1 sh scripts/verify-live-all.sh
+```
+
+## Security Gates
+
+```mermaid
+flowchart TD
+  Start["/api request"] --> Gate1["Gate 1<br/>gateway session<br/>cookie -> server-side token"]
+  Gate1 --> Gate2["Gate 2<br/>service JWT<br/>issuer, signature, exp, aud"]
+  Gate2 --> Gate3["Gate 3<br/>scope/role<br/>cart:write, orders:read, catalog:write"]
+  Gate3 --> Owner["Cart/order only<br/>owner_sub check in application service"]
+  Gate3 --> CatalogWrite["Catalog write<br/>catalog:write is sufficient"]
+  Owner --> Business["business logic"]
+  CatalogWrite --> Business
+```
+
+Important boundaries:
+
+- Gateway is not business authorization. It resolves sessions, strips headers, validates CSRF, and
+  injects the bearer.
+- Services validate JWTs independently. Gateway injection is not enough.
+- The browser never receives token material.
+- Payment accepts only `order-service` client-credentials tokens with `aud=payment-service`.
+- Harness output uses stable IDs and masked evidence; it does not print tokens, cookies, secrets, or
+  raw prompts.
+
+## Repository Map
+
+| Path | Purpose |
+| --- | --- |
+| `auth-service/` | BFF confidential OIDC client and server-side sessions. |
+| `api-gateway/` | APISIX config and Lua session/CSRF plugin. |
+| `frontend/` | React, TanStack Router/Query, Zustand, Zod, shadcn/ui, Tailwind. |
+| `commerce-security-common/` | Focused JWT validation, principals, scope authorization. |
+| `commerce-web-starter/` | Shared RFC 9457 errors, trace ids, TSIDs, keyset pagination. |
+| `cart-service/` | Cart domain, owner isolation, internal S2S cart snapshot endpoint. |
+| `catalog-service/` | Anonymous catalog read and merchant catalog management. |
+| `order-service/` | Checkout, order history, idempotency, S2S orchestration. |
+| `payment-service/` | S2S-only payment authorization and idempotent authorization records. |
+| `tests/security/` | Stable live `SEC-*` catalogs and harnesses. |
+| `docs/` | Architecture, authorization, verification, runbook, and hardening notes. |
+
+## Reference vs Production
+
+This is a local reference, not a production distribution. The authorization model, token boundary,
+S2S path, persistence, and harnesses are real. The operational layer is deliberately local:
+
+- Docker Compose instead of Kubernetes.
+- Loopback-bound dev secrets guarded by a secret sentinel.
+- Single local Keycloak realm.
+- One local Postgres container with per-service databases.
+- No mTLS/SPIFFE, mesh, event bus, multi-region, release signing, or SIEM pipeline by default.
+
+Those production concerns are documented in
+[docs/production-hardening.md](docs/production-hardening.md) so the teaching path stays focused.
+
+## Docs
+
+- [docs/runbook.md](docs/runbook.md): local setup, verification, recovery, and disk guidance.
+- [docs/architecture.md](docs/architecture.md): components, diagrams, request path, trust boundaries.
+- [docs/authorization-model.md](docs/authorization-model.md): the three-gate ladder and IdP group roles.
+- [docs/token-model.md](docs/token-model.md): user tokens, service tokens, and the browser boundary.
+- [docs/domain-modeling.md](docs/domain-modeling.md): service layering and dependency rules.
+- [docs/business-flows.md](docs/business-flows.md): catalog, cart, checkout, orders, merchant admin.
+- [docs/security-verification.md](docs/security-verification.md): verifier commands and `SEC-*` catalog.
+- [docs/threat-model.md](docs/threat-model.md): threats and controls.
+- [docs/production-hardening.md](docs/production-hardening.md): production additions intentionally not built.
+- [SECURITY.md](SECURITY.md): local security posture and secret-sentinel behavior.

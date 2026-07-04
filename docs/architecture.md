@@ -6,6 +6,57 @@ the request path, and the trust boundaries. The ladder is detailed in
 [authorization-model.md](authorization-model.md); the token rules in
 [token-model.md](token-model.md).
 
+## At a glance
+
+```mermaid
+flowchart LR
+  Browser["React SPA<br/>cookie only<br/>no tokens"] --> Gateway["APISIX<br/>session resolve<br/>CSRF<br/>bearer injection"]
+  Gateway --> Auth["Auth Service<br/>confidential OIDC client"]
+  Auth --> Keycloak["Keycloak<br/>users, groups, tokens"]
+  Auth --> Valkey["Valkey<br/>sessions + short TTL trace"]
+  Gateway --> Catalog["Catalog Service<br/>anonymous read<br/>catalog:write for merchants"]
+  Gateway --> Cart["Cart Service<br/>JWT + scope + owner_sub"]
+  Gateway --> Order["Order Service<br/>JWT + scope + owner_sub"]
+  Order -->|"client_credentials<br/>aud=cart-service"| Cart
+  Order -->|"client_credentials<br/>aud=payment-service"| Payment["Payment Service<br/>S2S only"]
+  Catalog --> Postgres["Postgres<br/>catalog_db"]
+  Cart --> PostgresCart["Postgres<br/>cart_db"]
+  Order --> PostgresOrder["Postgres<br/>order_db"]
+  Payment --> PostgresPayment["Postgres<br/>payment_db"]
+```
+
+## Checkout sequence
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant G as APISIX
+  participant A as Auth Service
+  participant O as Order Service
+  participant C as Cart Service
+  participant P as Payment Service
+  participant DB as Postgres
+
+  B->>G: POST /api/orders/checkout + session cookie + CSRF
+  G->>A: resolve session
+  A-->>G: user access token
+  G->>O: injected bearer
+  O->>O: validate commerce-api JWT
+  O->>O: require orders:write
+  O->>A: client_credentials for cart-service
+  A-->>O: service token aud=cart-service
+  O->>C: GET /internal/carts/by-subject/{sub}
+  C->>C: validate order-service token + carts:read
+  C-->>O: cart snapshot
+  O->>A: client_credentials for payment-service
+  A-->>O: service token aud=payment-service
+  O->>P: authorize payment command
+  P->>P: validate order-service token + payments:authorize
+  P-->>O: authorized payment
+  O->>DB: persist idempotency + order
+  O-->>B: order confirmation
+```
+
 ## Components
 
 | Component | Role | Address |

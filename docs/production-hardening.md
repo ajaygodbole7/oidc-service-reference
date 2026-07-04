@@ -150,7 +150,7 @@ reconciliation job to add.
 ## Observability / SIEM
 
 Today the Security Trace records per-request gate evidence (browser token absent, resolved
-session, injected-token fingerprint, scope decision, resource decision, no raw token) into Valkey
+session, injected-token fingerprint, scope decision, owner decision when relevant, no raw token) into Valkey
 under a short TTL, keyed by `X-Trace-Id`. Read access is harness and internal only, under local
 and test profiles, and it is verifier evidence rather than a telemetry pipeline. `SecurityAudit`
 records gate decisions in the same spirit.

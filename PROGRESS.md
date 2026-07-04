@@ -504,6 +504,23 @@ watched runs:
 
 ## Verifier status
 
+Publishability documentation pass — ACCEPTED 2026-07-04:
+
+```sh
+git diff --check
+rg -n "SpiceDB|ReBAC|Zanzibar|four-gate|gate-4|resource decision|ResourceAuthorizer|Authzed|zedtoken" \
+  README.md docs SECURITY.md PLAN.md AGENTS.md
+```
+
+Results:
+- `README.md` now reads as a cold-start landing page: thesis, proof points, Mermaid diagrams,
+  quick start, verification matrix, repository map, and reference-vs-production boundary.
+- `docs/architecture.md` now includes system and checkout sequence diagrams.
+- `docs/runbook.md` documents setup, start/stop, static/live/browser verification, targeted loops,
+  common local failures, Flyway dev-volume reset, disk recovery, and handoff checklist.
+- Reader-facing stale-design grep returned no matches for the old SpiceDB/ReBAC/four-gate wording.
+- `git diff --check` passed. No runtime tests were run because this pass changed docs only.
+
 Cart/order integration and live E2E hardening — ACCEPTED 2026-07-04:
 
 ```sh
@@ -1186,6 +1203,11 @@ verification.
 
 ## Session handoff
 
+2026-07-04 publishability pass is accepted and ready to commit locally. It changed only docs:
+README, architecture diagrams, production-hardening wording, a new local runbook, and this progress
+handoff. No runtime code changed. The next useful non-code step is a fresh-clone proof on a machine
+with enough disk; the next code step is human-directed.
+
 2026-07-04 Codex session accepted the cart/order integration hardening and full E2E rerun. Code fixes
 are ready for the accepted-slice local commit: Auth0-style URL namespaced role claims are supported, cart fails closed on
 invalid catalog prices, catalog update checks merchant authority before existence, order checkout reads
@@ -1792,3 +1814,11 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   full Playwright E2E directory 16 passed / 2 skipped; final `LIVE_ALL_SKIP_UP=1 verify-live-all.sh`
   EXIT 0. A stale local Postgres dev volume caused the first live boot to hit a Flyway checksum mismatch;
   resetting the local dev volume fixed it. Disk remained tight at about 4.2 GiB free.
+- 2026-07-04 12:23 PDT — Codex — completed the publishability documentation pass requested by the
+  human. Reworked `README.md` into a cold-start landing page with proof points, Mermaid system/request/
+  gate diagrams, quick start, verifier matrix, repository map, and explicit reference-vs-production
+  boundary. Added Mermaid system and checkout sequence diagrams to `docs/architecture.md`. Added
+  `docs/runbook.md` for local setup, verification, targeted loops, common failures, disk recovery,
+  Flyway dev-volume reset, and session handoff. Cleaned one stale reader-facing "resource decision"
+  phrase in `docs/production-hardening.md`. Verified `git diff --check` and a stale-design grep across
+  README/docs/SECURITY/PLAN/AGENTS; no runtime tests run because this was docs-only.
