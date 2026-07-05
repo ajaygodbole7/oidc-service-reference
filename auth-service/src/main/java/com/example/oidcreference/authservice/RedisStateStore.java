@@ -53,15 +53,6 @@ class RedisStateStore implements StateStore {
           + "return 1 else return 0 end",
       Long.class);
 
-  // Compare-and-set: SET KEYS[1]=ARGV[2] PX ARGV[3] iff GET(KEYS[1]) == ARGV[1].
-  // Used to repoint idp_sid:{idpSid} on sid rotation only if a concurrent logout
-  // hasn't already cleared/changed it (else the logout would be undone).
-  private static final RedisScript<Long> COMPARE_AND_SWAP = new DefaultRedisScript<>(
-      "if redis.call('GET', KEYS[1]) == ARGV[1] then "
-          + "redis.call('SET', KEYS[1], ARGV[2], 'PX', tonumber(ARGV[3])); "
-          + "return 1 else return 0 end",
-      Long.class);
-
   // Set-member compare-and-swap: iff ARGV[1] is a member of the set KEYS[1],
   // SREM it, SADD ARGV[2], and set KEYS[1]'s TTL to ARGV[3] ms EXTEND-ONLY; else a
   // no-op returning 0. Repoints idp_sid:{idpSid} (a SET of local sids) on sid
@@ -131,17 +122,6 @@ class RedisStateStore implements StateStore {
         breadcrumbValue,
         Long.toString(breadcrumbTtl.toMillis()));
     return rotated != null && rotated == 1L;
-  }
-
-  @Override
-  public boolean compareAndSwap(String key, String expected, String newValue, Duration ttl) {
-    Long swapped = redis.execute(
-        COMPARE_AND_SWAP,
-        List.of(key),
-        expected,
-        newValue,
-        Long.toString(ttl.toMillis()));
-    return swapped != null && swapped == 1L;
   }
 
   @Override

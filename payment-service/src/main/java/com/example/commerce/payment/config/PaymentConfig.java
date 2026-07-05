@@ -29,8 +29,12 @@ class PaymentConfig {
 
   @Bean
   PaymentApplicationService paymentApplicationService(
-      PaymentAuthorizationRepository repository, TsidGenerator tsidGenerator, Clock paymentClock) {
-    return new PaymentApplicationService(repository, tsidGenerator, paymentClock);
+      PaymentAuthorizationRepository repository,
+      TsidGenerator tsidGenerator,
+      Clock paymentClock,
+      PaymentProperties properties) {
+    return new PaymentApplicationService(
+        repository, tsidGenerator, paymentClock, properties.expectedClientId(), properties.requiredScope());
   }
 
   @Bean

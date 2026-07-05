@@ -1,9 +1,6 @@
 package com.example.oidcreference.authservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -215,7 +212,7 @@ class InternalResolveControllerTest {
         .andExpect(content().string(org.hamcrest.Matchers.not(
             org.hamcrest.Matchers.containsString("\"accessToken\""))));
 
-    verify(tokenRefreshClient.delegate(), never()).refresh(any());
+    assertThat(tokenRefreshClient.refreshCalls()).isZero();
     SessionRecord untouched = decodeSession(sid);
     assertThat(untouched.accessToken()).isEqualTo("still-fresh-access");
     assertThat(untouched.refreshToken()).isEqualTo("refresh-token-1");
@@ -1006,15 +1003,11 @@ class InternalResolveControllerTest {
     private final AtomicReference<CountDownLatch> refreshStarted = new AtomicReference<>();
     private final AtomicReference<CountDownLatch> releaseRefresh = new AtomicReference<>();
     private final AtomicReference<Runnable> duringRefresh = new AtomicReference<>();
-    private final TokenRefreshClient spy = org.mockito.Mockito.spy(new InnerDelegate());
+    private final TokenRefreshClient delegate = new InnerDelegate();
 
     @Override
     public SessionRecord refresh(SessionRecord session) {
-      return spy.refresh(session);
-    }
-
-    TokenRefreshClient delegate() {
-      return spy;
+      return delegate.refresh(session);
     }
 
     void pauseNextRefresh() {
@@ -1047,7 +1040,6 @@ class InternalResolveControllerTest {
       refreshStarted.set(null);
       releaseRefresh.set(null);
       duringRefresh.set(null);
-      org.mockito.Mockito.clearInvocations(spy);
     }
 
     private class InnerDelegate implements TokenRefreshClient {

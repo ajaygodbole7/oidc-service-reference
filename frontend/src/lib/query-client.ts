@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/lib/commerce";
 
 // client-swr-dedup: one shared QueryClient for the SPA. Defaults tuned for a
 // storefront read model — a short staleTime dedupes the burst of reads on
@@ -9,7 +10,10 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       refetchOnWindowFocus: false,
-      retry: 1
+      retry: (failureCount, error) => {
+        if (error instanceof ApiError && error.status < 500) return false;
+        return failureCount < 1;
+      }
     }
   }
 });

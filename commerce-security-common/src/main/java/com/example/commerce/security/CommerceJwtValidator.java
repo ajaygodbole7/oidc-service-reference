@@ -140,8 +140,14 @@ public final class CommerceJwtValidator implements TokenValidator {
     } catch (Exception e) {
       throw new InvalidTokenException("service JWT failed validation", e);
     }
-    enforceAuthorizedParty(claims);
-    return new CommercePrincipal(claims.getSubject(), authorities(claims), fingerprint(token));
+    try {
+      enforceAuthorizedParty(claims);
+      return new CommercePrincipal(claims.getSubject(), authorities(claims), fingerprint(token));
+    } catch (InvalidTokenException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      throw new InvalidTokenException("service JWT failed validation", e);
+    }
   }
 
   // Gate-3 authorities = OAuth scopes UNION the roles/groups reached by the configured
@@ -153,7 +159,7 @@ public final class CommerceJwtValidator implements TokenValidator {
     return authorities;
   }
 
-  // Multi-audience tokens MUST carry azp — the OIDC defense against audience confusion, kept
+  // Multi-audience tokens MUST carry azp — the OIDC structural signal for the authorized party, kept
   // explicit rather than delegated to a library default that has shifted between releases.
   //
   // azp is deliberately NOT required on single-audience tokens: those are authorized by the
@@ -173,7 +179,7 @@ public final class CommerceJwtValidator implements TokenValidator {
     if (scope == null || scope.isBlank()) {
       return Set.of();
     }
-    return Set.of(scope.trim().split("\\s+"));
+    return new LinkedHashSet<>(List.of(scope.trim().split("\\s+")));
   }
 
   // Walk the configured claim path to a (possibly nested) JSON array of role/group strings.

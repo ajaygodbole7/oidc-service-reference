@@ -1,4 +1,4 @@
-import { useActionState, useMemo, useOptimistic, useState } from "react";
+import { useActionState, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { loginHref } from "@/auth";
@@ -9,7 +9,7 @@ import {
   type Cart,
   type CartItem
 } from "@/lib/commerce";
-import { cartQueryOptions, catalogQueryOptions } from "@/lib/queries";
+import { cartQueryOptions, catalogQueryOptions, queryKeys } from "@/lib/queries";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
@@ -101,32 +101,42 @@ function CartItemList({
 
   return (
     <ul aria-label="Cart items" className="divide-y">
-      {items.map((item) => (
-        <li key={item.id} className="flex items-baseline justify-between gap-4 py-3">
-          <div className="min-w-0">
-            <p className="truncate font-medium">{nameByProductId.get(item.productId) ?? item.name}</p>
-            <p className="text-sm text-muted-foreground tabular-nums">
-              {item.quantity} · {formatMoney(item.unitPriceCents, currency)}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <span className="tabular-nums">{formatMoney(item.lineTotalCents, currency)}</span>
-            <form action={submitRemove}>
-              <input type="hidden" name="productId" value={item.productId} />
-              <Button type="submit" variant="ghost" size="xs" disabled={isRemoving}>
-                Remove
-              </Button>
-            </form>
-          </div>
-        </li>
-      ))}
+      {items.map((item) => {
+        const displayName = nameByProductId.get(item.productId) ?? item.name;
+        return (
+          <li key={item.id} className="flex items-baseline justify-between gap-4 py-3">
+            <div className="min-w-0">
+              <p className="truncate font-medium">{displayName}</p>
+              <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+                {item.quantity} · {formatMoney(item.unitPriceCents, currency)}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="tabular-nums">{formatMoney(item.lineTotalCents, currency)}</span>
+              <form action={submitRemove}>
+                <input type="hidden" name="productId" value={item.productId} />
+                <Button
+                  type="submit"
+                  variant="ghost"
+                  size="xs"
+                  disabled={isRemoving}
+                  aria-label={`Remove ${displayName}`}
+                >
+                  Remove
+                </Button>
+              </form>
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-// The React 19 checkout Action. It mints a fresh Idempotency-Key per submit
-// (crypto.randomUUID), POSTs through placeOrder (callApi → CSRF + 401 handling),
-// invalidates the now-consumed cart, then navigates to the order confirmation.
+// The React 19 checkout Action. It keeps one Idempotency-Key per logical checkout so a manual
+// retry after a transient failure reaches the server replay path instead of authorizing payment
+// under a fresh key. The key resets when the cart or selected payment method changes, and clears
+// after success.
 //
 // useOptimistic drives the local pending UI: while the order is placing,
 // optimisticPlacing flips true so the button reads "Placing order…" and the
@@ -135,6 +145,23 @@ function CheckoutForm({ cart }: { readonly cart: Cart }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [paymentMethodId, setPaymentMethodId] = useState<string>(PAYMENT_METHODS[0].id);
+  const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
+  const cartFingerprint = useMemo(
+    () =>
+      [
+        cart.id,
+        cart.totalCents,
+        cart.items
+          .map((item) => `${item.productId}:${item.quantity}:${item.unitPriceCents}`)
+          .sort()
+          .join("|")
+      ].join("|"),
+    [cart.id, cart.totalCents, cart.items]
+  );
+
+  useEffect(() => {
+    idempotencyKeyRef.current = crypto.randomUUID();
+  }, [cartFingerprint, paymentMethodId]);
 
   const [optimisticPlacing, setOptimisticPlacing] = useOptimistic<boolean, boolean>(
     false,
@@ -148,9 +175,11 @@ function CheckoutForm({ cart }: { readonly cart: Cart }) {
       try {
         const order = await placeOrder(
           { paymentMethodId, shippingPostalCode },
-          crypto.randomUUID()
+          idempotencyKeyRef.current
         );
+        idempotencyKeyRef.current = crypto.randomUUID();
         await queryClient.invalidateQueries({ queryKey: cartQueryOptions().queryKey });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.orders });
         await navigate({ to: "/orders/$orderId", params: { orderId: order.id } });
         return null;
       } catch (e) {

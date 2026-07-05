@@ -38,6 +38,14 @@ function newProductBody(label: string): string {
   });
 }
 
+function updateProductBody(label: string): string {
+  return JSON.stringify({
+    name: `Updated ${label} ${CATALOG_RUN_ID}`,
+    price: 24.99,
+    inventoryStatus: "LOW_STOCK"
+  });
+}
+
 // Each test runs in a fresh browser context (clean cookies), so the per-test login
 // is not reused across the anonymous / non-merchant / merchant cases (avoids Keycloak
 // SSO carrying one identity into the next). The full-stack gate forces one worker.
@@ -62,6 +70,14 @@ test("SEC-CATALOG-ANONYMOUS-READ-ONLY: anonymous can read but cannot write", asy
   });
   expect([401, 403]).toContain(anonWrite.status);
   expect(anonWrite.body).not.toMatch(TOKEN_MATERIAL_RE);
+
+  const anonUpdate = await apiFetch(page, `/api/catalog/products/${SEEDED_MUG_ID}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: updateProductBody("anon-should-fail")
+  });
+  expect([401, 403]).toContain(anonUpdate.status);
+  expect(anonUpdate.body).not.toMatch(TOKEN_MATERIAL_RE);
 });
 
 test("SEC-CATALOG-ANONYMOUS-READ-ONLY: authenticated non-merchant write denied at the scope gate", async ({
@@ -81,6 +97,14 @@ test("SEC-CATALOG-ANONYMOUS-READ-ONLY: authenticated non-merchant write denied a
   });
   expect(write.status).toBe(403);
   expect(write.body).not.toMatch(TOKEN_MATERIAL_RE);
+
+  const update = await apiFetch(page, `/api/catalog/products/${SEEDED_MUG_ID}`, {
+    method: "PUT",
+    headers: { ...csrf, "Content-Type": "application/json" },
+    body: updateProductBody("alice-should-fail")
+  });
+  expect(update.status).toBe(403);
+  expect(update.body).not.toMatch(TOKEN_MATERIAL_RE);
 });
 
 test("SEC-CATALOG-ANONYMOUS-READ-ONLY: merchant write succeeds with the catalog:write scope", async ({
@@ -107,4 +131,13 @@ test("SEC-CATALOG-ANONYMOUS-READ-ONLY: merchant write succeeds with the catalog:
   const created = await apiFetch(page, `/api/catalog/products/${mintedId}`);
   expect(created.status).toBe(200);
   expect(created.body).not.toMatch(TOKEN_MATERIAL_RE);
+
+  const update = await apiFetch(page, `/api/catalog/products/${mintedId}`, {
+    method: "PUT",
+    headers: { ...csrf, "Content-Type": "application/json" },
+    body: updateProductBody("merchant-live-product")
+  });
+  expect(update.status).toBe(200);
+  expect(update.body).not.toMatch(TOKEN_MATERIAL_RE);
+  expect((JSON.parse(update.body) as { name?: string }).name).toContain("Updated merchant-live-product");
 });

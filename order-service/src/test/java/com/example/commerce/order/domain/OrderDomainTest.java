@@ -31,6 +31,13 @@ class OrderDomainTest {
   }
 
   @Test
+  void money_rejects_negative_amounts() {
+    assertThatThrownBy(() -> Money.usd("-0.01"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("non-negative");
+  }
+
+  @Test
   void cancel_changes_status_once_and_rejects_duplicate_cancel() {
     Order order = order();
 

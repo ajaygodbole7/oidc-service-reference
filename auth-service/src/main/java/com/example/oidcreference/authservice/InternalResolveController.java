@@ -225,6 +225,8 @@ class InternalResolveController {
       stateStore.delete(sessKey);
       return problem(409, "refresh token rejected, session invalidated");
     } catch (RuntimeException e) {
+      log.warn("refresh failed at authorization server for sid_hash={}: {}",
+          SecurityAudit.hashSid(sid), boundedCause(e));
       SecurityAudit.event(
           request, 502, "refresh_failed", "authorization_server_unreachable",
           subjectClaim(session));
@@ -417,6 +419,18 @@ class InternalResolveController {
         .header("Cache-Control", "no-store")
         .header("Retry-After", "1")
         .body(pd);
+  }
+
+  private static String boundedCause(Throwable throwable) {
+    Throwable cause = throwable;
+    while (cause.getCause() != null) {
+      cause = cause.getCause();
+    }
+    String message = cause.getMessage();
+    if (message == null || message.isBlank()) {
+      return cause.getClass().getSimpleName();
+    }
+    return cause.getClass().getSimpleName() + ": " + message.replaceAll("[\\r\\n]+", " ");
   }
 
   private static String titleFor(int status) {

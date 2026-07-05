@@ -138,12 +138,17 @@ class OrderIdTsidGenerationTest {
     }
 
     @Override
-    public boolean claim(String subject, IdempotencyKey key, String requestFingerprint, OrderId reservedOrderId) {
+    public boolean claim(
+        String subject,
+        IdempotencyKey key,
+        String requestFingerprint,
+        OrderId reservedOrderId,
+        CartSnapshot cartSnapshot) {
       String mapKey = subject + ":" + key.value();
       if (records.containsKey(mapKey)) {
         return false;
       }
-      records.put(mapKey, new IdempotencyRecord(subject, key, requestFingerprint, reservedOrderId));
+      records.put(mapKey, new IdempotencyRecord(subject, key, requestFingerprint, reservedOrderId, cartSnapshot));
       return true;
     }
 
@@ -154,7 +159,8 @@ class OrderIdTsidGenerationTest {
       if (existing == null) {
         throw new IllegalStateException("idempotency record not claimed");
       }
-      records.put(mapKey, new IdempotencyRecord(subject, key, existing.requestFingerprint(), orderId));
+      records.put(mapKey, new IdempotencyRecord(
+          subject, key, existing.requestFingerprint(), orderId, existing.cartSnapshot()));
     }
   }
 }

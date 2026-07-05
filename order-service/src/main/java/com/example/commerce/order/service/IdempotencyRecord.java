@@ -8,7 +8,8 @@ public record IdempotencyRecord(
     String subject,
     IdempotencyKey key,
     String requestFingerprint,
-    OrderId orderId) {
+    OrderId orderId,
+    CartSnapshot cartSnapshot) {
 
   public IdempotencyRecord {
     if (subject == null || subject.isBlank()) {
@@ -19,5 +20,6 @@ public record IdempotencyRecord(
       throw new IllegalArgumentException("requestFingerprint is required");
     }
     Objects.requireNonNull(orderId, "orderId");
+    Objects.requireNonNull(cartSnapshot, "cartSnapshot");
   }
 }

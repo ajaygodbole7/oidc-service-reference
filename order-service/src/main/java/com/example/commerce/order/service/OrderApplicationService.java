@@ -14,10 +14,13 @@ import com.example.commerce.web.tsid.TsidGenerator;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.springframework.transaction.annotation.Transactional;
 
-public final class OrderApplicationService {
+// Non-final because Spring creates a class-based proxy for the @Transactional cancel method.
+public class OrderApplicationService {
 
   private static final String ORDERS_READ = "orders:read";
   private static final String ORDERS_WRITE = "orders:write";
@@ -85,6 +88,20 @@ public final class OrderApplicationService {
     List<DecisionTrace> traces = new ArrayList<>();
     traces.add(scopeAuthorizer.requireScope(principal, ORDERS_WRITE));
 
+    Optional<IdempotencyRecord> existingBeforeCart = idempotencyRepository.find(principal.subject(), idempotencyKey);
+    if (existingBeforeCart.isPresent()) {
+      IdempotencyRecord existing = existingBeforeCart.orElseThrow();
+      Optional<Order> existingOrder = orderRepository.findById(existing.orderId());
+      requireSameRequest(command, existing);
+      if (existingOrder.isPresent()) {
+        Order order = existingOrder.orElseThrow();
+        cartLookup.clearCurrentCartForSubject(principal.subject(), order.sourceCartId());
+        return new OrderResult(order, List.copyOf(traces));
+      }
+      return completeClaimedCheckout(
+          principal, command, idempotencyKey, existing.orderId(), existing.cartSnapshot(), traces);
+    }
+
     // The cart is resolved by the authenticated subject (never a client-supplied cart id), so this
     // by-subject lookup already returns only the caller's own cart — that resolution is itself the
     // cart authorization: the caller can only load their own cart.
@@ -94,13 +111,16 @@ public final class OrderApplicationService {
     String requestFingerprint = command.requestFingerprint(cart);
     OrderId orderId = orderIdGenerator.get();
     boolean claimed = idempotencyRepository.claim(
-        principal.subject(), idempotencyKey, requestFingerprint, orderId);
+        principal.subject(), idempotencyKey, requestFingerprint, orderId, cart);
     if (!claimed) {
       IdempotencyRecord existing = existingClaim(principal.subject(), idempotencyKey, requestFingerprint);
       return orderRepository.findById(existing.orderId())
-          .map(order -> new OrderResult(order, List.copyOf(traces)))
+          .map(order -> {
+            cartLookup.clearCurrentCartForSubject(principal.subject(), order.sourceCartId());
+            return new OrderResult(order, List.copyOf(traces));
+          })
           .orElseGet(() -> completeClaimedCheckout(
-              principal, command, idempotencyKey, existing.orderId(), cart, traces));
+              principal, command, idempotencyKey, existing.orderId(), existing.cartSnapshot(), traces));
     }
 
     return completeClaimedCheckout(principal, command, idempotencyKey, orderId, cart, traces);
@@ -131,6 +151,7 @@ public final class OrderApplicationService {
     // Ownership is intrinsic: Order.confirmed sets owner_sub to the caller as a data attribute on
     // the order itself (and therefore no charged-but-orphaned-order window to guard).
     Order saved = checkoutPersistence.persistAndLink(principal.subject(), idempotencyKey, order);
+    cartLookup.clearCurrentCartForSubject(principal.subject(), cart.id());
     return new OrderResult(saved, List.copyOf(traces));
   }
 
@@ -164,6 +185,7 @@ public final class OrderApplicationService {
     return new Page<>(List.copyOf(items), nextCursor);
   }
 
+  @Transactional
   public OrderResult cancelOrder(CommercePrincipal principal, OrderId orderId) {
     DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, ORDERS_WRITE);
     Order order = orderRepository.findById(orderId)
@@ -190,6 +212,13 @@ public final class OrderApplicationService {
       throw new IdempotencyConflictException("idempotency key was already used for a different request");
     }
     return existing;
+  }
+
+  private static void requireSameRequest(CheckoutCommand command, IdempotencyRecord existing) {
+    String replayFingerprint = command.requestFingerprint(existing.cartSnapshot());
+    if (!existing.requestFingerprint().equals(replayFingerprint)) {
+      throw new IdempotencyConflictException("idempotency key was already used for a different request");
+    }
   }
 
   // Order ownership is intrinsic to the order (server-set owner_sub), so access is an owner-identity

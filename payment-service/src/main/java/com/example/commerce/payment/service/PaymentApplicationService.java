@@ -16,12 +16,20 @@ public final class PaymentApplicationService {
   private final PaymentAuthorizationRepository repository;
   private final TsidGenerator tsidGenerator;
   private final Clock clock;
+  private final String expectedClientId;
+  private final String requiredScope;
 
   public PaymentApplicationService(
-      PaymentAuthorizationRepository repository, TsidGenerator tsidGenerator, Clock clock) {
+      PaymentAuthorizationRepository repository,
+      TsidGenerator tsidGenerator,
+      Clock clock,
+      String expectedClientId,
+      String requiredScope) {
     this.repository = repository;
     this.tsidGenerator = tsidGenerator;
     this.clock = clock;
+    this.expectedClientId = expectedClientId;
+    this.requiredScope = requiredScope;
   }
 
   public PaymentAuthorization authorize(
@@ -34,12 +42,12 @@ public final class PaymentApplicationService {
         .orElseGet(() -> createAuthorization(normalizedKey, commandFingerprint, command));
   }
 
-  private static void requireOrderService(ServicePrincipal principal) {
-    if (!"order-service".equals(principal.clientId())) {
+  private void requireOrderService(ServicePrincipal principal) {
+    if (!expectedClientId.equals(principal.clientId())) {
       throw new PaymentAuthorizationException("unexpected payment caller");
     }
-    if (!principal.hasScope("payments:authorize")) {
-      throw new PaymentAuthorizationException("missing required service scope payments:authorize");
+    if (!principal.hasScope(requiredScope)) {
+      throw new PaymentAuthorizationException("missing required service scope " + requiredScope);
     }
   }
 
@@ -82,7 +90,8 @@ public final class PaymentApplicationService {
     String canonical = command.orderId().value() + "\n"
         + command.userSub() + "\n"
         + command.amount().currency() + "\n"
-        + command.amount().amount().toPlainString();
+        + command.amount().amount().toPlainString() + "\n"
+        + command.paymentMethodId();
     try {
       byte[] digest = MessageDigest.getInstance("SHA-256")
           .digest(canonical.getBytes(StandardCharsets.UTF_8));

@@ -12,6 +12,9 @@ public record Money(BigDecimal amount, String currency) {
     if (amount == null) {
       throw new IllegalArgumentException("amount is required");
     }
+    if (amount.signum() < 0) {
+      throw new IllegalArgumentException("amount must be non-negative");
+    }
     if (currency == null || currency.isBlank()) {
       throw new IllegalArgumentException("currency is required");
     }

@@ -6,17 +6,22 @@ import com.example.commerce.cart.domain.CartRepository;
 import com.example.commerce.cart.domain.Money;
 import com.example.commerce.cart.domain.ProductId;
 import com.example.commerce.security.CommercePrincipal;
+import com.example.commerce.security.AuthorizationDeniedException;
 import com.example.commerce.security.DecisionTrace;
 import com.example.commerce.security.ScopeAuthorizer;
+import com.example.commerce.security.ServicePrincipal;
 import java.util.List;
-import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.annotation.Transactional;
 
-public final class CartApplicationService {
+// Non-final because Spring creates a class-based proxy for the @Transactional add/remove methods.
+public class CartApplicationService {
 
   private static final String CART_READ = "cart:read";
   private static final String CART_WRITE = "cart:write";
+  private static final String CARTS_READ = "carts:read";
+  private static final String CARTS_WRITE = "carts:write";
   // Trace labels for the cart owner-identity decision: cart ownership is intrinsic (server-set
   // owner_sub), so this is an attribute check against the authenticated subject in the application
   // service — mirrors order-service.
@@ -27,12 +32,6 @@ public final class CartApplicationService {
   private final ScopeAuthorizer scopeAuthorizer;
   private final ProductCatalog productCatalog;
   private final Supplier<CartId> cartIdGenerator;
-
-  public CartApplicationService(
-      CartRepository repository, ScopeAuthorizer scopeAuthorizer, ProductCatalog productCatalog) {
-    this(repository, scopeAuthorizer, productCatalog,
-        () -> new CartId(UUID.randomUUID().toString()));
-  }
 
   public CartApplicationService(
       CartRepository repository,
@@ -63,6 +62,7 @@ public final class CartApplicationService {
     return new CartResult(cart, List.of(scopeTrace, ownerTrace));
   }
 
+  @Transactional
   public CartResult addItem(CommercePrincipal principal, AddItemCommand command) {
     DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, CART_WRITE);
     // Price is a server-derived fact: resolve the authoritative unit price from the catalog. The
@@ -94,6 +94,7 @@ public final class CartApplicationService {
     return new CartResult(cart, List.of(scopeTrace, ownerTrace));
   }
 
+  @Transactional
   public CartResult removeItem(CommercePrincipal principal, ProductId productId) {
     DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, CART_WRITE);
     Cart cart = repository.findByOwnerSub(principal.subject())
@@ -102,6 +103,25 @@ public final class CartApplicationService {
     cart.removeItem(productId);
     repository.save(cart);
     return new CartResult(cart, List.of(scopeTrace, ownerTrace));
+  }
+
+  @Transactional
+  public Cart snapshotForCheckout(ServicePrincipal servicePrincipal, String subject) {
+    requireServiceScope(servicePrincipal, CARTS_READ);
+    return repository.findByOwnerSub(subject)
+        .orElseThrow(() -> new CartNotFoundException("cart not found for subject"));
+  }
+
+  @Transactional
+  public void clearAfterCheckout(ServicePrincipal servicePrincipal, String subject, CartId cartId) {
+    requireServiceScope(servicePrincipal, CARTS_WRITE);
+    Cart cart = repository.findByOwnerSub(subject)
+        .orElseThrow(() -> new CartNotFoundException("cart not found for subject"));
+    if (!cart.id().equals(cartId)) {
+      throw new CartNotFoundException("cart not found: " + cartId.value());
+    }
+    cart.clearItems();
+    repository.save(cart);
   }
 
   // Cart ownership is intrinsic (server-set owner_sub), so access is an owner-identity check in the
@@ -122,5 +142,13 @@ public final class CartApplicationService {
         "cart:" + cart.id().value(),
         permission,
         "owner_match");
+  }
+
+  private static void requireServiceScope(ServicePrincipal principal, String scope) {
+    if (!principal.hasScope(scope)) {
+      throw new AuthorizationDeniedException(
+          "missing required service scope " + scope,
+          DecisionTrace.scope(false, scope, "service:" + principal.clientId(), principal.tokenFingerprint()));
+    }
   }
 }

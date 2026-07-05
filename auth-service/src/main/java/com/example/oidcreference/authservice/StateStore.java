@@ -39,13 +39,6 @@ interface StateStore {
       String breadcrumbValue,
       Duration breadcrumbTtl);
 
-  // Atomic compare-and-set: set key=newValue (with ttl) iff key currently equals
-  // expected. Returns false (no-op) when the key is absent or holds a different
-  // value. The sid-rotation index rekey uses this on idp_sid:{idpSid} so a
-  // concurrent back-channel logout that cleared the index is not clobbered by the
-  // rotation re-pointing it — if the CAS fails, the rotation aborts (fail closed).
-  boolean compareAndSwap(String key, String expected, String newValue, Duration ttl);
-
   // Atomic compare-and-delete: delete key iff its current value equals expected,
   // returning true (false if the value differs or the key is absent). The
   // release side of a lease — an unconditional DEL could delete a lock another
@@ -78,8 +71,8 @@ interface StateStore {
 
   // Atomic set-member swap-if-present: iff oldMember is in the set at key, replace
   // it with newMember and (re)set the key TTL, returning true; else a no-op
-  // returning false. The set analogue of compareAndSwap. The sid-rotation
-  // idp_sid:{idpSid} index — now a SET of local sids per OP session — uses this
+  // returning false. The sid-rotation idp_sid:{idpSid} index — a SET of local
+  // sids per OP session — uses this
   // to repoint a rotating member only if a concurrent back-channel logout has not
   // already removed it (or deleted the set); if the swap fails, the rotation
   // aborts (fail closed) rather than re-adding a member for a revoked session.

@@ -369,94 +369,52 @@ writes succeed only through `catalog:write` plus SpiceDB `store:main#manage`.
 
 ## Exact next action
 
-Both code-review passes are ACCEPTED and committed. All PLAN slices are done. The next work is a new
-feature slice on human direction. No outstanding correctness or security findings remain from either
-review pass. Candidate slices (within teaching scope):
-- Merchant dashboard / analytics screen (optional UI extension)
-- Additional security-verification cases if gaps are identified
-- Documentation or hardening improvements
+Current active work is the Fable 5 code-review fix pass. The known code findings have been patched
+and the non-Docker static/unit/frontend gates are green. The remaining acceptance work is live proof:
+run the Docker-backed gateway/Lua parity checks, `verify-live-all.sh`, and browser E2E once Docker
+access is available and the host has enough disk.
 
-No action required before the next human-directed slice begins.
-
-Architecture gates are now in place: `scripts/verify-architecture.sh` (wired into
-`verify-all.sh`) enforces the layering invariants by source-import inspection — domain purity,
-web never importing persistence, and the gate authorizers (ScopeAuthorizer/ResourceAuthorizer)
-used only at the service boundary, plus a positive check that cart/catalog/order actually
-invoke both gates. It also covers the frontend browser token boundary on SPA app source (no
-token names, no Authorization header, no direct IdP calls, no auth-state storage writes),
-complementing the heavier vitest in `verify-frontend.sh`. It is source-based on purpose
-(Java-version-proof; ArchUnit/ASM lags this
-repo's JDK class-file version and fights the enforcer's dependencyConvergence). The
-platform-verification ladder (orchestrator, SpiceDB outage, trace evidence, architecture
-gates) is complete. The final slice, documentation, is COMPLETE: `README.md`, a `docs/` set of
-nine (architecture, authorization-model, token-model, domain-modeling, security-behind-the-scenes,
-business-flows, security-verification, threat-model, production-hardening), and `SECURITY.md`
-(which resolves the previously dangling `scripts/up.sh` reference). All are doc/code-synced and
-clean (zero em-dashes, no marketing/slop), checked by a consolidated grep gate.
-
-All seven PLAN build-order items are done, plus a boot4-inspired hardening + RFC 9457 filter-401
-unification pass (commits 40f2170, 60ce1e5), the doc-vs-code sync (f62f28c), and all four
-staff-review findings (6b9905d) — all pushed, full acceptance green. The reference is feature-complete
-and the known review/sync findings are CLOSED:
-- Docs match code (PLAN/AGENTS/README/SECURITY/docs/* reconciled; `docs/production-hardening.md` no
-  longer falsely lists `@Version`/TSID as deferred).
-- catalog-service fails closed on an unset SpiceDB preshared key (no default, `@NotBlank`), matching
-  cart/order; proven by a teeth check (no key -> context fails to boot).
-- `commerce-web-starter` has its own verify gate (`scripts/verify-commerce-web-starter.sh`, wired into
-  `verify-all.sh`) and an `ARCH-STARTER-GENERIC` layering assertion in `verify-architecture.sh`.
-- cart and order `CommercePrincipalFilter` have the invalid_token reject-branch test, via the
-  `CartTokenValidator`/`OrderTokenValidator` SAM seam catalog already had.
-
-Next work is a new vertical slice per PLAN, on human direction. No outstanding review/sync findings;
-the 2026-06-22 frontend modernization, the two live-battery regressions (SecretSentinel test-fixture,
-FE catalog model), and the two backend follow-ups (catalog 409, harness cleanup) are all done, pushed,
-and proven by a full green live battery. Candidate human-directed slices, within the teaching scope
-(NOT the documented-not-built prod hardening — mTLS/SPIFFE, mesh, RFC 8693 token exchange, OpenFGA):
-(a) DONE 2026-06-22 — checkout + cart-mutation React 19 Actions (see Current slice). The live run for it
-surfaced (b) resolve the cart line's display name — DONE 2026-06-23 via a FE catalog-join in CartView
-(see Current slice). Remaining candidates: (c) order-history / merchant catalog-management
-screens (PLAN Product section; backend APIs exist); (d) add-to-cart on catalog cards (today it is only on
-the product detail page).
+Do not reintroduce SpiceDB/ReBAC/four-gate language; the current platform model is gateway session
+-> service JWT -> scope/role, with cart/order owner identity checked in the application service.
 
 The live SEC harnesses are collapsed into one orchestrated command,
 `scripts/verify-live-all.sh` (the live counterpart to the static `verify-all.sh`): it brings
-the stack up once and runs the cart, catalog, and order/payment live gates with each harness's
-SKIP_UP flag. It is green end-to-end against the Postgres-backed stack with both
-`SEC-SPICEDB-UNAVAILABLE` and `SEC-SECURITY-TRACE-EVIDENCE` included.
+the stack up once and runs `SEC-NO-BROWSER-TOKENS`, cart, catalog, and order/payment live gates
+with each harness's SKIP_UP flag. It should be the watched live acceptance gate when Docker is
+available.
 
 Fresh agents should start with:
 
 ```sh
 docker compose config --quiet
 sh scripts/verify-all.sh
+sh scripts/verify-live-all.sh
 ```
 
 Next concrete implementation steps:
-1. Keep verifier runs sequential when they invoke Maven `clean`; parallel Maven gates can
+1. Re-run Docker-backed acceptance after the sandbox/Docker permission block clears; do not mark the
+   Fable 5 pass accepted from static gates alone.
+2. Keep verifier runs sequential when they invoke Maven `clean`; parallel Maven gates can
    delete each other's reactor outputs.
-2. Prefer `ORDER_PAYMENT_SECURITY_SKIP_UP=1`, `CATALOG_SECURITY_SKIP_UP=1`, and
+3. Prefer `ORDER_PAYMENT_SECURITY_SKIP_UP=1`, `CATALOG_SECURITY_SKIP_UP=1`, and
    `CART_SECURITY_SKIP_UP=1` against an already-running stack when disk is tight.
-3. Consider adding a no-build mode to `scripts/up.sh` before the next heavy live cycle.
-4. Do not let Postgres ownership columns become authorization shortcuts; every resource
-   access still runs the explicit scope and SpiceDB checks.
+4. Consider adding a no-build mode to `scripts/up.sh` before the next heavy live cycle.
+5. Do not let Postgres ownership columns become hidden authorization shortcuts; cart/order owner
+   identity checks belong in application services, after the scope gate.
 
 Do not create runnable `scripts/agent-init.sh` or `scripts/agent-loop.sh` yet. Do not
 add CI/CD; this repo remains local-first.
 
 ## Acceptance gate
 
-The current platform-verification sub-slice is accepted because these gates passed in
-watched runs:
-- `SEC-SECURITY-TRACE-EVIDENCE` proves bounded harness-only cart trace evidence for the
-  four-gate ladder: trace ID, gateway session/JWT proof, scope trace, and SpiceDB resource
-  trace.
-- `SEC-SPICEDB-UNAVAILABLE` stops SpiceDB, then proves cart reads and writes fail closed.
-- The harness restarts SpiceDB and restores schema/seed relationships after the outage case.
-- `LIVE_ALL_SKIP_UP=1 sh scripts/verify-live-all.sh` passes afterward, proving cart,
-  catalog, and order/payment live gates still compose after the new trace evidence and
-  SpiceDB stop/restart cases.
-- Harness output remains bounded: stable IDs and pass/fail only, no tokens, cookies, or
-  secrets.
+The active Fable 5 fix pass is accepted only when the touched static/unit gates pass and, when Docker
+is available, the live acceptance run passes:
+- `sh scripts/verify-all.sh`
+- `sh scripts/verify-frontend.sh`
+- `sh scripts/verify-live-all.sh`
+- full browser E2E when a frontend or route/harness change touches user workflows
+
+Harness output remains bounded: stable IDs and pass/fail only, no tokens, cookies, or secrets.
 
 ## Build checklist
 
@@ -464,27 +422,20 @@ watched runs:
       Keycloak realm, compose, scripts, and test harness. (Accepted 2026-06-17 18:15 —
       stack boots healthy, `SEC-NO-BROWSER-TOKENS` green live.)
 - [x] Bring up Keycloak, Valkey, APISIX, Auth Service, and frontend shell.
-- [x] Add SpiceDB, schema, and seed relationships. (Accepted 2026-06-17 22:10 —
-      `scripts/verify-spicedb-live.sh` green.)
-- [x] Add `commerce-security-common`: focused JOSE JWT validator, scope/resource
-      authorizers, decision trace, fake and real SpiceDB adapter. (Accepted
-      2026-06-17 22:10.)
-- [x] Add `AuthorizationClient` and fake/test implementation. (Accepted 2026-06-17
-      22:10 — fake-vs-real contract and unavailable denial proof green.)
-- [x] Build the cart vertical slice: JWT gate, scope gate, SpiceDB resource gate,
-      trace writes, cart UI, architecture checks, and core security-verification cases.
+- [x] Add `commerce-security-common`: focused JOSE JWT validator, principal model,
+      scope authorizer, decision trace, and secret sentinel primitives.
+- [x] Build the cart vertical slice: JWT gate, scope gate, owner identity check,
+      cart UI, architecture checks, and core security-verification cases.
       (Accepted 2026-06-18 22:46 PDT — cart-service + frontend tests green,
-      live SpiceDB proof green, `SEC-NO-BROWSER-TOKENS` green, and all cart live
+      `SEC-NO-BROWSER-TOKENS` green, and all cart live
       `SEC-*` cases green.)
-- [x] Add dynamic cart ownership provisioning: create-on-first-add writes the SpiceDB owner
-      relationship for the authenticated subject through `ResourceAuthorizer`, uses a
-      server-generated cart id, proves the next access through fully consistent gate 4,
-      and fails closed when relationship writes fail. (Accepted 2026-06-19 17:07 PDT.)
+- [x] Add dynamic cart ownership provisioning: create-on-first-add uses a server-generated cart id
+      and server-set `owner_sub` for the authenticated subject. (Accepted 2026-06-19 17:07 PDT.)
 - [x] Start parallel fan-out after cart: catalog-service agent, frontend workflow agent,
       and harness/security agent worked under explicit ownership scopes for the catalog
       slice. (Started 2026-06-19; catalog accepted 2026-06-20.)
-- [x] Build catalog: anonymous reads, `SEC-CATALOG-ANONYMOUS-READ-ONLY`, merchant writes,
-      and `store#manage` check. (Accepted 2026-06-20 07:35 PDT — catalog service local
+- [x] Build catalog: anonymous reads, `SEC-CATALOG-ANONYMOUS-READ-ONLY`, and merchant writes
+      through the `catalog:write` capability. (Accepted 2026-06-20 07:35 PDT — catalog service local
       gates green, frontend typecheck/Vitest green, `verify-all.sh` local gates green, and
       live catalog browser/gateway harness passed all three cases.)
 - [x] Build order and payment: checkout, S2S client credentials, idempotency, support
@@ -495,14 +446,121 @@ watched runs:
       Postgres-backed order/payment idempotency. (Accepted 2026-06-20 13:50 PDT — service
       verifiers, live cart/catalog/order-payment re-gates, `HARNESS-SERVICE-HEALTH`, and
       `HARNESS-POSTGRES-INIT` green.)
-- [ ] Complete platform verification: SpiceDB-unavailable fail-closed, full
-      security-verification suite, Security Trace evidence, stable harness check catalog,
-      architecture checks, bounded/masked evidence, service-health summaries, and final
-      docs. (`SEC-SPICEDB-UNAVAILABLE` accepted 2026-06-20 19:44 PDT;
-      `SEC-SECURITY-TRACE-EVIDENCE` accepted 2026-06-20 20:01 PDT; full platform
-      verification remains open.)
+- [x] Complete platform verification: no-browser-token proof, cart/catalog/order/payment live
+      security cases, stable harness check catalog, architecture checks, bounded/masked evidence,
+      service-health summaries, and final docs.
 
 ## Verifier status
+
+Fable 5 review/fix pass — CODE PATCHED / LIVE PENDING 2026-07-04:
+
+Patched:
+- S2S token requests now explicitly ask for the narrow cart/payment audiences and scopes; the
+  `order-service` client no longer gets those by default, and a `payment-probe` client exists for
+  wrong-client live proof.
+- APISIX catalog update now matches `PUT`; order cancel uses a regex-constrained route; the dead
+  `/api/_test/cart/*` route is removed and verified absent.
+- `verify-live-all.sh` now includes the browser token-boundary proof; `verify-all.sh` no longer
+  passes absence checks on missing files and now runs secret-scan/gateway/auth-service gates.
+- Cart/catalog domain validation tightened: quantity cap/overflow, refreshed authoritative price on
+  merge, non-negative money, and SKU/name length caps.
+- Checkout request fingerprints are fixed-length SHA-256 hex; the frontend reuses one idempotency
+  key per logical checkout retry and invalidates cart + orders after success.
+- Payment commands now carry `paymentMethodId`; payment idempotency includes it; payment expected
+  client/scope come from config instead of hardcoded service constants.
+- Secret sentinel coverage, no-browser-token docs/runbook wording, stale module paths, and stale
+  SEC IDs were cleaned up for the current three-gate design.
+- Transactional app-service proxying is fixed: `CartApplicationService` and `OrderApplicationService`
+  are no longer final, and Spring context tests assert the transactional beans are actually AOP
+  proxies so this startup-only failure cannot hide behind direct-constructor unit tests.
+- Checkout now consumes the cart after a confirmed order is persisted and linked: cart-service exposes
+  a service-token internal clear endpoint guarded by `carts:write`, order-service requests
+  `carts:read carts:write`, and idempotent replay of a linked order returns without needing the live
+  cart snapshot to still exist.
+- Idempotency recovery no longer depends on the live cart after a claim exists: the claim stores a
+  cart snapshot, replay/collision checks use that snapshot, and recover-forward uses the reserved
+  order id. The lost-claim replay path now also clears the cart when it finds the already-linked order.
+- Payment failures now map deliberately: declined/non-AUTHORIZED or malformed payment responses map
+  through `PaymentClientException` to 422, while transient 5xx/timeout/connect failures map through
+  `TransientPaymentException` to 503.
+- Shared RFC 9457 handling now enriches framework errors instead of returning framework-default
+  bodies; missing required `commercePrincipal` is 401, missing request params are 400, and
+  `commerce.error.base-url` fails fast if missing or `about:blank`.
+- Auth-service token-exchange/refresh transient failures log a bounded root cause server-side while
+  returning scrubbed client problem details. `InternalResolveControllerTest` no longer requires
+  Mockito self-attach, so it runs in this sandbox.
+- Live evidence gaps have harness coverage in code: catalog live E2E covers merchant `PUT`, and the
+  order/payment live harness counts payment authorization rows for replay and collision cases.
+
+Watched verifiers in this pass:
+
+```sh
+SMOKE_SKIP_DISCOVERY=1 sh authorization-server/tests/smoke.sh
+sh scripts/verify-commerce-security-common.sh
+git diff --check
+cd frontend && pnpm exec vitest run src/lib/commerce.test.ts
+cd frontend && pnpm run typecheck
+sh scripts/verify-architecture.sh
+cd frontend && pnpm exec vitest run
+cd frontend && pnpm run lint
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn \
+PATH=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn/bin:$PATH \
+  mvn -q -pl commerce-security-common,commerce-web-starter,cart-service,catalog-service,order-service,payment-service test-compile
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn \
+PATH=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn/bin:$PATH \
+  mvn -q -pl cart-service,catalog-service,order-service,payment-service -am \
+  -Dtest=CartApplicationServiceTest,CartDomainTest,CatalogApplicationServiceTest,CatalogValueObjectTest,HttpCartLookupTest,HttpPaymentClientTest,SecretSentinelGuardTest,PaymentApplicationServiceTest,PaymentWebTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn \
+PATH=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn/bin:$PATH \
+  mvn -q -pl cart-service,order-service -am \
+  -Dtest=CartServiceContextTest,OrderServiceContextTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn \
+PATH=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn/bin:$PATH \
+  mvn -q -pl cart-service,order-service -am \
+  -Dtest=CartApplicationServiceTest,OrderApplicationServiceTest,HttpCartLookupTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn \
+  mvn -q -f auth-service/pom.xml \
+  -Dtest=AuthControllerTest,InternalResolveControllerTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn \
+  mvn -q -pl commerce-web-starter -am \
+  -Dtest=GlobalExceptionHandlerTest,ProblemDetailWriterTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn \
+  mvn -q -pl order-service -am \
+  -Dtest=OrderApplicationServiceTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn \
+  mvn -q -pl cart-service,order-service,commerce-web-starter -am \
+  -Dtest=CartApplicationServiceTest,CartDomainTest,CartWebErrorHandlingTest,CartNotFoundProblemTest,CartEndpointErrorProblemTest,OrderDomainTest,OrderApplicationServiceTest,OrderWebErrorHandlingTest,GlobalExceptionHandlerTest,ProblemDetailWriterTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn \
+  mvn -q -pl cart-service,order-service,catalog-service,payment-service,commerce-web-starter -am test-compile
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn mvn -q -f auth-service/pom.xml test-compile
+cd frontend && pnpm exec tsc --noEmit
+cd frontend && pnpm exec vitest run src/lib/commerce.test.ts src/lib/query-client.test.ts src/components/CartView.test.tsx src/components/ProductDetail.test.tsx src/components/CatalogGrid.test.tsx
+sh scripts/verify-architecture.sh
+```
+
+Results:
+- Static/unit/frontend gates above passed.
+- `pnpm run typecheck` emitted only the known local Node engine warning (local Node 24.x vs pinned
+  Node 26.3.0).
+- `pnpm run lint` passed with the existing shadcn fast-refresh warnings in `badge.tsx` and
+  `button.tsx`.
+- The transactional proxy context tests passed with escalated Docker access against real Postgres.
+- The checkout-cart consumption focused tests passed, and full Java `test-compile` across the six
+  backend modules passed after the clear endpoint/port/config changes.
+- `sh scripts/verify-all.sh` passed its static checks and architecture gate, then failed only when it
+  reached Docker-backed gateway Lua parity tests because the sandbox could not connect to the Docker
+  socket.
+- Escalated `sh scripts/verify-all.sh` was requested and rejected by the Codex usage-limit gate
+  ("try again at 6:53 PM"). Per policy, no workaround was attempted.
+- Docker-backed live gates (`verify-live-all.sh`, Testcontainers re-runs, and full browser E2E) remain
+  pending for environmental reasons, not a known code failure.
 
 Publishability documentation pass — ACCEPTED 2026-07-04:
 
@@ -1181,6 +1239,12 @@ verification.
 
 ## Blockers
 
+- Docker is currently unavailable from this shell (`Cannot connect to the Docker daemon at
+  unix:///Users/ajaygodbole/.docker/run/docker.sock`), so live APISIX Lua, Testcontainers, and
+  full-stack E2E gates are blocked until Docker is reachable again.
+- The Fable 5 pass still has confirmed open design items; do not commit it as an accepted slice until
+  the remaining checkout/cart lifecycle and idempotency recovery questions are either fixed or
+  deliberately documented as deferred.
 - Host disk is still the practical constraint: after the 2026-07-04 full offline, live, and browser
   E2E run, `/System/Volumes/Data` had about 4.2 GiB free. Do not start another cold full-stack build
   without checking disk first. Prefer warm-stack `LIVE_ALL_SKIP_UP=1` loops when iterating.
@@ -1202,6 +1266,14 @@ verification.
   failure that disappeared when rerun sequentially.
 
 ## Session handoff
+
+2026-07-04 Fable 5 review/fix pass is in progress and uncommitted. The first patch wave fixed many
+high-confidence issues across S2S token narrowing, gateway routes, harness false greens, domain
+validation, payment command shape, frontend checkout idempotency-key reuse, secret sentinels, and
+current-design docs. It also fixed transactional proxying and checkout cart consumption. Static/unit/
+frontend gates listed in Verifier status passed; Docker/live gates are blocked by non-escalated Docker
+access. Remaining work should start with unlinked-claim idempotency recovery, payment error mapping,
+shared framework-error enrichment, and live coverage for catalog update/payment call-count evidence.
 
 2026-07-04 publishability pass is accepted and ready to commit locally. It changed only docs:
 README, architecture diagrams, production-hardening wording, a new local runbook, and this progress
@@ -1822,3 +1894,43 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   Flyway dev-volume reset, and session handoff. Cleaned one stale reader-facing "resource decision"
   phrase in `docs/production-hardening.md`. Verified `git diff --check` and a stale-design grep across
   README/docs/SECURITY/PLAN/AGENTS; no runtime tests run because this was docs-only.
+- 2026-07-04 13:51 PDT — Codex — reviewed the attached Fable 5 findings and applied a first
+  high-confidence fix wave without committing. Fixed S2S token narrowing, payment wrong-client probe,
+  gateway PUT/cancel routes, dead cart test route removal, verifier false-green gaps, no-browser-token
+  live orchestration, cart/catalog value-object validation, checkout fingerprint/idempotency-key reuse,
+  payment `paymentMethodId` propagation, secret sentinel coverage, and stale current-design docs. Watched
+  static/unit/frontend gates are recorded under Verifier status; Docker-backed gateway/Testcontainers/live
+  gates were blocked because Docker was unreachable from this shell. Remaining confirmed work: cart
+  consume/lock/clear after checkout, idempotency recovery before live-cart fetch, payment failure mapping,
+  shared framework-error enrichment, catalog update live coverage, and payment call-count evidence.
+- 2026-07-04 13:56 PDT — Codex — fixed Fable 5 transaction atomicity finding #5. The earlier
+  `@Transactional` additions were correct but landed on final app-service classes, which can break
+  Spring CGLIB proxy creation only at real context startup. Removed `final` from
+  `CartApplicationService` and `OrderApplicationService`, added `CartServiceContextTest`, and extended
+  `OrderServiceContextTest` to assert the transactional app-service beans are AOP proxies. Verified
+  `git diff --check`, `mvn -q -pl cart-service,order-service -am test-compile`, and the targeted
+  Testcontainers Spring context tests with escalated Docker access; both cart/order contexts booted
+  against Postgres and the proxy assertions passed.
+- 2026-07-04 14:18 PDT — Codex — fixed the successful-checkout cart lifecycle finding. Added
+  cart-service internal clear semantics (`DELETE /internal/carts/by-subject/{subject}/items?cartId=...`)
+  through `CartApplicationService.clearAfterCheckout`, gated by the service token carrying
+  `carts:write`; order-service now requests `cart.audience carts:read carts:write`, persists/links the
+  order, then clears that exact source cart id. Linked-order idempotent replay now reconstructs the
+  original fingerprint from the saved order lines, rejects different-command collisions, retries cart
+  clear, and returns without fetching the live cart snapshot (so a consumed cart does not break replay).
+  Verified `SMOKE_SKIP_DISCOVERY=1 sh authorization-server/tests/smoke.sh`, `git diff --check`,
+  backend `test-compile`, and targeted `CartApplicationServiceTest`, `OrderApplicationServiceTest`,
+  and `HttpCartLookupTest`.
+- 2026-07-04 15:17 PDT — Codex — continued the Fable 5 pass to close the remaining known code items.
+  Completed the auth-service bounded-error logging patch (`AuthController` callback exchange and
+  `InternalResolveController` refresh failures), removed Mockito self-attach from
+  `InternalResolveControllerTest`, made `commerce.error.base-url` fail fast instead of defaulting to
+  `about:blank`, and added a starter test for that guard. Found and fixed one more checkout replay
+  asymmetry: when the idempotency insert loses a race and the existing order is already linked,
+  order-service now clears the source cart before returning the replay. Watched green: auth focused
+  tests, commerce-web-starter focused tests, order focused tests, backend focused suite, backend
+  `test-compile`, frontend `tsc --noEmit`, focused frontend Vitest, `git diff --check`, and
+  `sh scripts/verify-architecture.sh`. `sh scripts/verify-all.sh` reached Docker-backed gateway Lua
+  parity and failed on Docker socket permission; an escalated rerun was rejected by the Codex
+  usage-limit gate ("try again at 6:53 PM"), so Docker/live acceptance remains pending without
+  workaround.

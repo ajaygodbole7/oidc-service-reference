@@ -16,6 +16,7 @@ public final class PaymentRequest {
       @NotBlank String orderId,
       @NotBlank String userSub,
       @NotNull @DecimalMin("0.01") @Digits(integer = 10, fraction = 2) BigDecimal amount,
-      @NotBlank @Pattern(regexp = "[A-Za-z]{3}") String currency) {
+      @NotBlank @Pattern(regexp = "[A-Za-z]{3}") String currency,
+      @NotBlank String paymentMethodId) {
   }
 }

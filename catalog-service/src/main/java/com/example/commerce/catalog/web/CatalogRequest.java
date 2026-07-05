@@ -8,6 +8,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 public final class CatalogRequest {
@@ -16,8 +17,8 @@ public final class CatalogRequest {
   }
 
   public record CreateProduct(
-      @NotBlank String sku,
-      @NotBlank String name,
+      @NotBlank @Size(max = Sku.MAX_LENGTH) String sku,
+      @NotBlank @Size(max = ProductName.MAX_LENGTH) String name,
       @NotNull @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal price,
       @NotNull InventoryStatus inventoryStatus) {
 
@@ -39,7 +40,7 @@ public final class CatalogRequest {
   }
 
   public record UpdateProduct(
-      @NotBlank String name,
+      @NotBlank @Size(max = ProductName.MAX_LENGTH) String name,
       @NotNull @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal price,
       @NotNull InventoryStatus inventoryStatus) {
 

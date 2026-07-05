@@ -1,5 +1,10 @@
 package com.example.commerce.order.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+
 public record CheckoutCommand(String paymentMethodId, String shippingPostalCode) {
 
   public CheckoutCommand {
@@ -12,7 +17,7 @@ public record CheckoutCommand(String paymentMethodId, String shippingPostalCode)
   }
 
   String requestFingerprint(CartSnapshot cart) {
-    return "paymentMethodId=%s|shippingPostalCode=%s|cart=%s|total=%s|items=%s".formatted(
+    String raw = "paymentMethodId=%s|shippingPostalCode=%s|cart=%s|total=%s|items=%s".formatted(
         paymentMethodId,
         shippingPostalCode,
         cart.id().value(),
@@ -24,5 +29,15 @@ public record CheckoutCommand(String paymentMethodId, String shippingPostalCode)
                 line.unitPrice().amount().toPlainString()))
             .sorted()
             .toList());
+    return sha256Hex(raw);
+  }
+
+  private static String sha256Hex(String raw) {
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(digest);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 is unavailable", e);
+    }
   }
 }

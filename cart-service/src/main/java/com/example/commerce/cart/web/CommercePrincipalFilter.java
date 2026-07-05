@@ -35,11 +35,12 @@ final class CommercePrincipalFilter extends OncePerRequestFilter {
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {
-    String path = request.getRequestURI();
-    return !path.equals("/api/cart")
-        && !path.startsWith("/api/cart/")
-        && !path.startsWith("/api/carts/")
-        && !path.startsWith("/api/_test/cart/");
+    return !requestPath(request).startsWith("/api/");
+  }
+
+  private static String requestPath(HttpServletRequest request) {
+    String path = request.getServletPath();
+    return path == null || path.isBlank() ? request.getRequestURI() : path;
   }
 
   @Override

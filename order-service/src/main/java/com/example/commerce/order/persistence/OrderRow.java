@@ -15,8 +15,8 @@ import org.springframework.data.relational.core.mapping.Table;
  *
  * <p>{@code version} is the optimistic-locking column ({@link Version}): {@code null} marks a
  * not-yet-persisted aggregate (drives INSERT), and every UPDATE asserts the stored version and bumps
- * it. {@link PostgresOrderRepository} reloads the current version before a re-persist so the
- * recover-forward path still converges while a genuinely concurrent mutation fails the lock.
+ * it. {@link PostgresOrderRepository} updates with the caller-observed version carried by the
+ * domain order, so stale writes fail the lock instead of resurrecting later state.
  */
 @Table("orders")
 record OrderRow(

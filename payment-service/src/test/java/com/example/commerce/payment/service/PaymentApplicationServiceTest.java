@@ -32,7 +32,8 @@ class PaymentApplicationServiceTest {
   }
 
   private static PaymentApplicationService newService(PaymentAuthorizationRepository repository) {
-    return new PaymentApplicationService(repository, sequentialTsid(), CLOCK);
+    return new PaymentApplicationService(
+        repository, sequentialTsid(), CLOCK, "order-service", "payments:authorize");
   }
 
   @Test
@@ -171,7 +172,8 @@ class PaymentApplicationServiceTest {
     return new AuthorizePaymentCommand(
         new OrderId(orderId),
         userSub,
-        new Money(new BigDecimal(amount), "USD"));
+        new Money(new BigDecimal(amount), "USD"),
+        "pm-card-1");
   }
 
   private static final class RecordingRepository implements PaymentAuthorizationRepository {

@@ -17,7 +17,7 @@ fail_check() { printf 'FAIL %s - %s\n' "$1" "$2" >&2; exit 1; }
 info() { printf '==> %s\n' "$*"; }
 
 has_catalog_service() {
-  if [ -f "$root/catalog-service/pom.xml" ] || [ -f "$root/services/catalog-service/pom.xml" ]; then
+  if [ -f "$root/catalog-service/pom.xml" ]; then
     return 0
   fi
   return 1
@@ -39,7 +39,7 @@ unavailable_reason() {
       elif ! has_gateway_catalog_route; then
         printf 'APISIX /api/catalog/products route missing: route catalog APIs through the BFF gateway with GET auth-optional and writes protected'
       else
-        printf 'catalog live fixture unavailable: add anonymous GET list/detail, anonymous POST/PATCH denial, merchant write allow, and non-merchant write denial checks'
+        printf 'catalog live fixture unavailable: add anonymous GET list/detail, anonymous POST/PUT denial, merchant write allow, and non-merchant write denial checks'
       fi
       ;;
     *)

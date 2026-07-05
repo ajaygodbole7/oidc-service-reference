@@ -126,11 +126,12 @@ headroom.
 | --- | --- |
 | `sh scripts/verify-all.sh` | Static verifier: version pins, unit/contract tests, architecture gates, security harness catalogs. |
 | `sh scripts/verify-frontend.sh` | Frontend lint, type-check, Vitest, production build, browser token-boundary E2E. |
-| `sh scripts/verify-live-all.sh` | Full live backend security acceptance against Compose: cart, catalog, order/payment, checkout idempotency. |
+| `sh scripts/verify-live-all.sh` | Full live security acceptance against Compose: browser token boundary, cart, catalog, order/payment, checkout idempotency. |
 | `E2E_FULL_STACK=1 pnpm exec playwright test tests/e2e --workers=1` | Full browser workflow suite against an already-running stack and Vite server. |
 
 `verify-live-all.sh` is intentionally heavy. It builds/boots the stack once and then runs every live
-`SEC-*` gate with bounded evidence. Reuse an already-running stack with:
+`SEC-*` gate with bounded evidence, including `SEC-NO-BROWSER-TOKENS`. Reuse an already-running
+stack with:
 
 ```sh
 LIVE_ALL_SKIP_UP=1 sh scripts/verify-live-all.sh
@@ -168,7 +169,7 @@ Important boundaries:
 | `frontend/` | React, TanStack Router/Query, Zustand, Zod, shadcn/ui, Tailwind. |
 | `commerce-security-common/` | Focused JWT validation, principals, scope authorization. |
 | `commerce-web-starter/` | Shared RFC 9457 errors, trace ids, TSIDs, keyset pagination. |
-| `cart-service/` | Cart domain, owner isolation, internal S2S cart snapshot endpoint. |
+| `cart-service/` | Cart domain, owner isolation, internal S2S cart snapshot/clear endpoints. |
 | `catalog-service/` | Anonymous catalog read and merchant catalog management. |
 | `order-service/` | Checkout, order history, idempotency, S2S orchestration. |
 | `payment-service/` | S2S-only payment authorization and idempotent authorization records. |
@@ -196,6 +197,7 @@ Those production concerns are documented in
 - [docs/authorization-model.md](docs/authorization-model.md): the three-gate ladder and IdP group roles.
 - [docs/token-model.md](docs/token-model.md): user tokens, service tokens, and the browser boundary.
 - [docs/domain-modeling.md](docs/domain-modeling.md): service layering and dependency rules.
+- [docs/frontend-bff-oidc-practices.md](docs/frontend-bff-oidc-practices.md): frontend/BFF/OIDC implementation practices.
 - [docs/business-flows.md](docs/business-flows.md): catalog, cart, checkout, orders, merchant admin.
 - [docs/security-verification.md](docs/security-verification.md): verifier commands and `SEC-*` catalog.
 - [docs/threat-model.md](docs/threat-model.md): threats and controls.

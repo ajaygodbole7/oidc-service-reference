@@ -101,6 +101,9 @@ public class OrderProperties {
     private String snapshotUri = "http://localhost:8083/internal/carts/by-subject/{subject}";
 
     @NotBlank
+    private String clearUri = "http://localhost:8083/internal/carts/by-subject/{subject}/items?cartId={cartId}";
+
+    @NotBlank
     private String tokenUri = "";
 
     @NotBlank
@@ -121,6 +124,14 @@ public class OrderProperties {
 
     public void setSnapshotUri(String snapshotUri) {
       this.snapshotUri = snapshotUri;
+    }
+
+    public String getClearUri() {
+      return clearUri;
+    }
+
+    public void setClearUri(String clearUri) {
+      this.clearUri = clearUri;
     }
 
     public String getTokenUri() {

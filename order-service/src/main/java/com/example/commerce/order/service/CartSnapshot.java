@@ -3,6 +3,7 @@ package com.example.commerce.order.service;
 import com.example.commerce.order.domain.CartId;
 import com.example.commerce.order.domain.Money;
 import com.example.commerce.order.domain.OrderLine;
+import com.example.commerce.web.error.BusinessRuleException;
 import java.util.List;
 import java.util.Objects;
 
@@ -10,8 +11,11 @@ public record CartSnapshot(CartId id, List<OrderLine> lines) {
 
   public CartSnapshot {
     Objects.requireNonNull(id, "id");
-    if (lines == null || lines.isEmpty()) {
-      throw new IllegalArgumentException("cart must contain at least one line");
+    Objects.requireNonNull(lines, "lines");
+    if (lines.isEmpty()) {
+      // Checking out an empty cart is a normal business condition, not a malformed request:
+      // surface it as 422 via the shared BusinessRuleException rather than a generic 400.
+      throw new BusinessRuleException("cart-empty", "cart is empty");
     }
     lines = List.copyOf(lines);
   }

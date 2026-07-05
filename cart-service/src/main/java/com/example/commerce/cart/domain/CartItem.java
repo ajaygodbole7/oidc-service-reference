@@ -18,7 +18,7 @@ public record CartItem(ProductId productId, Quantity quantity, Money unitPrice) 
     return unitPrice.multiply(quantity.value());
   }
 
-  CartItem withAdditionalQuantity(Quantity additionalQuantity) {
-    return new CartItem(productId, quantity.plus(additionalQuantity), unitPrice);
+  CartItem withAdditionalQuantity(Quantity additionalQuantity, Money refreshedUnitPrice) {
+    return new CartItem(productId, quantity.plus(additionalQuantity), refreshedUnitPrice);
   }
 }

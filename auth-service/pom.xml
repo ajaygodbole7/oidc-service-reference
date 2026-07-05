@@ -112,7 +112,7 @@
       <scope>test</scope>
     </dependency>
     <!-- A real valkey container for the StateStore parity test: it runs the
-         production Redis/Lua rotateIfPresent + compareAndSwap fail-closed
+         production Redis/Lua rotateIfPresent + swapMemberIfPresent fail-closed
          branches (which the live e2e never reaches) against the in-memory twin.
          Version managed by Spring Boot's testcontainers BOM. -->
     <dependency>

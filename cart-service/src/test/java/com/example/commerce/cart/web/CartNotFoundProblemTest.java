@@ -29,7 +29,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 class CartNotFoundProblemTest {
 
   private final CartApplicationService service = new CartApplicationService(
-      new EmptyCartRepository(), new ScopeAuthorizer(), productId -> Optional.empty());
+      new EmptyCartRepository(), new ScopeAuthorizer(), productId -> Optional.empty(),
+      () -> new CartId("test-cart"));
   private final MockMvc mockMvc = MockMvcBuilders
       .standaloneSetup(new CartController(service))
       .setControllerAdvice(new GlobalExceptionHandler(errorProperties()))

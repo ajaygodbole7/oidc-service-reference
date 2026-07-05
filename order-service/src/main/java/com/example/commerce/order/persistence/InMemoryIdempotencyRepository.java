@@ -2,6 +2,7 @@ package com.example.commerce.order.persistence;
 
 import com.example.commerce.order.domain.IdempotencyKey;
 import com.example.commerce.order.domain.OrderId;
+import com.example.commerce.order.service.CartSnapshot;
 import com.example.commerce.order.service.IdempotencyRecord;
 import com.example.commerce.order.service.IdempotencyRepository;
 import java.util.LinkedHashMap;
@@ -18,12 +19,17 @@ public final class InMemoryIdempotencyRepository implements IdempotencyRepositor
   }
 
   @Override
-  public boolean claim(String subject, IdempotencyKey key, String requestFingerprint, OrderId reservedOrderId) {
+  public boolean claim(
+      String subject,
+      IdempotencyKey key,
+      String requestFingerprint,
+      OrderId reservedOrderId,
+      CartSnapshot cartSnapshot) {
     Key mapKey = new Key(subject, key.value());
     if (records.containsKey(mapKey)) {
       return false;
     }
-    records.put(mapKey, new IdempotencyRecord(subject, key, requestFingerprint, reservedOrderId));
+    records.put(mapKey, new IdempotencyRecord(subject, key, requestFingerprint, reservedOrderId, cartSnapshot));
     return true;
   }
 
@@ -37,7 +43,8 @@ public final class InMemoryIdempotencyRepository implements IdempotencyRepositor
     if (!existing.orderId().equals(orderId)) {
       throw new IllegalStateException("idempotency record linked to a different order");
     }
-    records.put(mapKey, new IdempotencyRecord(subject, key, existing.requestFingerprint(), orderId));
+    records.put(mapKey, new IdempotencyRecord(
+        subject, key, existing.requestFingerprint(), orderId, existing.cartSnapshot()));
   }
 
   private record Key(String subject, String key) {

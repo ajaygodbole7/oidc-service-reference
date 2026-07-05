@@ -18,6 +18,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -49,6 +51,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RestController
 @RequestMapping("/auth")
 class AuthController {
+  private static final Logger log = LoggerFactory.getLogger(AuthController.class);
   private static final Duration TX_TTL = Duration.ofMinutes(5);
   // Short-lived, single-use handle that lets /auth/logout/continue emit the IdP
   // end-session redirect server-side, so the id_token never reaches the browser.
@@ -59,6 +62,7 @@ class AuthController {
   private static final int RETURN_TO_MAX_DECODED_LENGTH = 2048;
   private static final String RETURN_TO_INVALID_DETAIL =
       "return_to is required and must be a same-origin relative path";
+  private static final long STEP_UP_AUTH_TIME_SKEW_SECONDS = 5;
   // RFC 3986 scheme regex: ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ) followed by ":".
   // Catches http:, https:, javascript:, data:, etc. — any absolute URL form.
   private static final Pattern ABSOLUTE_URL_SCHEME = Pattern.compile("^[a-zA-Z][a-zA-Z0-9+.\\-]*:");
@@ -229,7 +233,13 @@ class AuthController {
       SecurityAudit.event(request, 400, "callback_failed", "invalid_state");
       return callbackError(HttpStatus.BAD_REQUEST, "invalid oauth transaction", clearTxCookie);
     }
-    var transaction = json.decode(encoded.get(), OAuthTransaction.class);
+    OAuthTransaction transaction;
+    try {
+      transaction = json.decode(encoded.get(), OAuthTransaction.class);
+    } catch (RuntimeException e) {
+      SecurityAudit.event(request, 400, "callback_failed", "invalid_tx_record");
+      return callbackError(HttpStatus.BAD_REQUEST, "invalid oauth transaction", clearTxCookie);
+    }
 
     // RFC 9700 §4.4 / RFC 9207 — authorization server mix-up defense. A
     // malicious IdP can convince the user to complete a flow on its
@@ -281,6 +291,7 @@ class AuthController {
     try {
       session = tokenExchangeClient.exchange(code, state, redirectUri(request), transaction);
     } catch (RuntimeException e) {
+      log.warn("token exchange failed during OAuth callback: {}", boundedCause(e));
       SecurityAudit.event(request, 401, "callback_failed", "token_exchange_failed");
       return callbackError(HttpStatus.UNAUTHORIZED, "oauth callback rejected", clearTxCookie);
     }
@@ -511,12 +522,12 @@ class AuthController {
   }
 
   // Step-up freshness gate. A step-up flow must return an id_token whose
-  // auth_time is at or after the moment the transaction was initiated — proof
+  // auth_time is at or just before the moment the transaction was initiated — proof
   // the IdP honored max_age and genuinely re-authenticated the user instead of
   // silently reusing an older SSO session. Ordinary (non-step-up) logins carry
   // no freshness requirement. A step-up that returns no auth_time, or an
-  // auth_time predating the request, fails closed. Package-private + static so
-  // it is unit-tested directly without a Spring context.
+  // auth_time predating the request beyond the small IdP/BFF clock-skew allowance, fails closed.
+  // Package-private + static so it is unit-tested directly without a Spring context.
   static boolean stepUpAuthFresh(OAuthTransaction transaction, Map<String, Object> claims) {
     if (!transaction.isStepUp()) {
       return true;
@@ -525,7 +536,7 @@ class AuthController {
     if (!(authTime instanceof Number n)) {
       return false;
     }
-    return n.longValue() >= transaction.createdAt().getEpochSecond();
+    return n.longValue() + STEP_UP_AUTH_TIME_SKEW_SECONDS >= transaction.createdAt().getEpochSecond();
   }
 
   private static @Nullable String subjectClaim(@Nullable SessionRecord session) {
@@ -534,6 +545,18 @@ class AuthController {
     }
     Object sub = session.claims().get("sub");
     return sub == null ? null : sub.toString();
+  }
+
+  private static String boundedCause(Throwable throwable) {
+    Throwable cause = throwable;
+    while (cause.getCause() != null) {
+      cause = cause.getCause();
+    }
+    String message = cause.getMessage();
+    if (message == null || message.isBlank()) {
+      return cause.getClass().getSimpleName();
+    }
+    return cause.getClass().getSimpleName() + ": " + message.replaceAll("[\\r\\n]+", " ");
   }
 
   Optional<SessionRecord> session(HttpServletRequest request) {
@@ -758,11 +781,19 @@ class AuthController {
     return scheme + "://" + authority;
   }
 
-  private static String sessionCookieName(HttpServletRequest request) {
+  private String sessionCookieName(HttpServletRequest request) {
     return isSecureRequest(request) ? SECURE_SID_NAME : LOCAL_SID_NAME;
   }
 
-  private static boolean isSecureRequest(HttpServletRequest request) {
+  private boolean isSecureRequest(HttpServletRequest request) {
+    // Trust anchor (same as baseUrl): when app.base-url is pinned, the Secure attribute and the
+    // __Host-sid vs bare-sid cookie name derive from its scheme, not from spoofable
+    // X-Forwarded-Proto. A hop that drops or forges the header then cannot downgrade the session
+    // cookie to non-Secure/bare-sid (which would otherwise cause a login loop on real HTTPS).
+    String configured = props.baseUrl();
+    if (configured != null && !configured.isBlank()) {
+      return configured.regionMatches(true, 0, "https://", 0, 8);
+    }
     var forwardedProto = request.getHeader("X-Forwarded-Proto");
     if (forwardedProto != null && !forwardedProto.isBlank()) {
       return "https".equalsIgnoreCase(forwardedProto);

@@ -17,16 +17,16 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Parity contract for the two atomic primitives A6 sid-rotation rides on —
- * {@code rotateIfPresent} and {@code compareAndSwap} — between the production
+ * Parity contract for the atomic primitives A6 sid-rotation rides on —
+ * {@code rotateIfPresent} and {@code swapMemberIfPresent} — between the production
  * Redis/Lua implementation ({@link RedisStateStore}, run here against a real
  * {@code valkey} container matching compose) and the in-memory test twin
  * ({@link InMemoryStateStore}).
  *
  * <p>The live e2e exercises only the <b>happy</b> path: every real rotation runs
- * the Lua {@code EXISTS}-gate (success) and the {@code GET == expected} CAS
+ * the Lua {@code EXISTS}-gate (success) and the set-member swap
  * (success). The divergence risk the twin carries is entirely in the
- * <b>fail-closed</b> branches — old key absent, CAS expected-mismatch, CAS key
+ * <b>fail-closed</b> branches — old key absent, missing set member, absent set
  * absent — which the e2e never reaches because each requires a concurrent logout
  * to win a race against an in-flight refresh. Those are exactly the branches
  * whose correctness the security argument depends on (do not resurrect a revoked
@@ -159,53 +159,7 @@ class RedisStateStoreParityTest {
     assertThat(redisStore.get("sess:new")).contains("rec");
   }
 
-  // --- compareAndSwap --------------------------------------------------------
-
-  @Test
-  void compareAndSwap_matches_swapsAndReturnsTrue() {
-    redisStore.put("idp_sid:k", "old", TTL);
-    memoryStore.put("idp_sid:k", "old", TTL);
-
-    boolean r = redisStore.compareAndSwap("idp_sid:k", "old", "new", TTL);
-    boolean m = memoryStore.compareAndSwap("idp_sid:k", "old", "new", TTL);
-
-    assertSameOutcome("cas/match", r, m, List.of("idp_sid:k"));
-    assertThat(r).isTrue();
-    assertThat(redisStore.get("idp_sid:k")).contains("new");
-  }
-
-  @Test
-  void compareAndSwap_mismatch_failsClosed_doesNotClobber() {
-    // A concurrent logout changed idp_sid since the refresh read it. The rotation's
-    // CAS must not clobber that newer value — both stores leave it, return false.
-    redisStore.put("idp_sid:k", "changed", TTL);
-    memoryStore.put("idp_sid:k", "changed", TTL);
-
-    boolean r = redisStore.compareAndSwap("idp_sid:k", "expected", "new", TTL);
-    boolean m = memoryStore.compareAndSwap("idp_sid:k", "expected", "new", TTL);
-
-    assertSameOutcome("cas/mismatch", r, m, List.of("idp_sid:k"));
-    assertThat(r).isFalse();
-    assertThat(redisStore.get("idp_sid:k"))
-        .as("must not clobber the concurrent logout's write")
-        .contains("changed");
-  }
-
-  @Test
-  void compareAndSwap_keyAbsent_failsClosed_doesNotCreate() {
-    // A concurrent logout cleared idp_sid entirely. GET returns nil != expected, so
-    // neither store creates the key — the rotation aborts (fail closed).
-    boolean r = redisStore.compareAndSwap("idp_sid:gone", "expected", "new", TTL);
-    boolean m = memoryStore.compareAndSwap("idp_sid:gone", "expected", "new", TTL);
-
-    assertSameOutcome("cas/key-absent", r, m, List.of("idp_sid:gone"));
-    assertThat(r).isFalse();
-    assertThat(redisStore.get("idp_sid:gone"))
-        .as("a CAS on an absent key must not create it")
-        .isEmpty();
-  }
-
-  // --- swapMemberIfPresent (set analogue of compareAndSwap) ------------------
+  // --- swapMemberIfPresent ---------------------------------------------------
 
   @Test
   void swapMemberIfPresent_memberPresent_swapsAndReturnsTrue() {
@@ -372,7 +326,7 @@ class RedisStateStoreParityTest {
   // --- Redis-only: the written key must carry a finite PX TTL -----------------
 
   @Test
-  void rotateAndCas_writeAFiniteTtl_notAPersistentKey() {
+  void rotateAndSetMemberSwap_writeAFiniteTtl_notAPersistentKey() {
     // The twin trivially stores the Duration; the real risk is a Lua that forgot
     // PX, leaving a persistent key that outlives the session's absolute ceiling.
     redisStore.put("sess:old", "rec", TTL);
@@ -385,10 +339,10 @@ class RedisStateStoreParityTest {
         .as("breadcrumb gets its own (shorter) PX grace TTL")
         .isBetween(Duration.ofSeconds(1), Duration.ofSeconds(10));
 
-    redisStore.put("idp_sid:k", "old", TTL);
-    redisStore.compareAndSwap("idp_sid:k", "old", "new", Duration.ofSeconds(120));
+    redisStore.addToSet("idp_sid:k", "old", TTL);
+    redisStore.swapMemberIfPresent("idp_sid:k", "old", "new", Duration.ofSeconds(120));
     assertThat(redisStore.ttl("idp_sid:k"))
-        .as("CAS must SET ... PX, never a persistent key")
+        .as("set-member swap must PEXPIRE, never leave a persistent key")
         .isBetween(Duration.ofSeconds(90), Duration.ofSeconds(120));
   }
 }

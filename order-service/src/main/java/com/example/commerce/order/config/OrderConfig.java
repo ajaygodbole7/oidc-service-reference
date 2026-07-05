@@ -22,6 +22,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jdbc.core.JdbcAggregateTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.client.RestClient;
 
 @Configuration
@@ -29,8 +30,11 @@ import org.springframework.web.client.RestClient;
 class OrderConfig {
 
   @Bean
-  OrderRepository orderRepository(OrderRowRepository rows, JdbcAggregateTemplate aggregateTemplate) {
-    return new PostgresOrderRepository(rows, aggregateTemplate);
+  OrderRepository orderRepository(
+      OrderRowRepository rows,
+      JdbcAggregateTemplate aggregateTemplate,
+      PlatformTransactionManager transactionManager) {
+    return new PostgresOrderRepository(rows, aggregateTemplate, transactionManager);
   }
 
   @Bean
@@ -40,6 +44,7 @@ class OrderConfig {
     return new HttpCartLookup(
         http,
         cart.getSnapshotUri(),
+        cart.getClearUri(),
         cart.getTokenUri(),
         cart.getClientId(),
         cart.getClientSecret());

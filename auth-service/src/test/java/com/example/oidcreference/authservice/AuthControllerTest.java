@@ -248,6 +248,14 @@ class AuthControllerTest {
   }
 
   @Test
+  void stepUpFreshness_allowsSmallIdpClockSkew() {
+    OAuthTransaction stepUp = new OAuthTransaction("v", "n", "/", Instant.now(), "h", true);
+    Map<String, Object> claims = Map.of("sub", "alice",
+        "auth_time", Instant.now().minusSeconds(2).getEpochSecond());
+    assertThat(AuthController.stepUpAuthFresh(stepUp, claims)).isTrue();
+  }
+
+  @Test
   void stepUpFreshness_staleAuthTimeIsRejected() {
     // The id_token came back with an authentication older than the moment we
     // initiated the step-up — the IdP reused an old SSO session instead of
@@ -561,6 +569,23 @@ class AuthControllerTest {
         .andReturn();
 
     assertThat(callback.getResponse().getContentAsString()).doesNotContain("evil.example");
+  }
+
+  @Test
+  void callbackRejectsCorruptTransactionRecordAsBadRequest() throws Exception {
+    String state = "state-corrupt-tx";
+    stateStore.put("tx:" + state, "{not-json", Duration.ofMinutes(5));
+
+    mockMvc.perform(get("/auth/callback/idp")
+            .param("code", "code-1")
+            .param("state", state)
+            .cookie(txCookie(state)))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.detail").value("invalid oauth transaction"));
+
+    assertThat(stateStore.get("tx:" + state)).isEmpty();
+    assertThat(stateStore.keys()).noneMatch(key -> key.startsWith("sess:"));
   }
 
   @Test

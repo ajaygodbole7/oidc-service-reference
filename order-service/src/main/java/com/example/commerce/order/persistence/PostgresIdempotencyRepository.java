@@ -1,14 +1,22 @@
 package com.example.commerce.order.persistence;
 
 import com.example.commerce.order.domain.IdempotencyKey;
+import com.example.commerce.order.domain.Money;
 import com.example.commerce.order.domain.OrderId;
+import com.example.commerce.order.domain.OrderLine;
+import com.example.commerce.order.domain.ProductId;
+import com.example.commerce.order.service.CartSnapshot;
 import com.example.commerce.order.service.IdempotencyRecord;
 import com.example.commerce.order.service.IdempotencyRepository;
+import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.Optional;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.jdbc.core.JdbcAggregateTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Postgres-backed checkout idempotency. The unique {@code (subject, idempotency_key)}
@@ -16,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 // Non-final so Spring can create the CGLIB proxy for @Transactional(REQUIRES_NEW) on claim().
 public class PostgresIdempotencyRepository implements IdempotencyRepository {
+
+  private static final JsonMapper JSON = JsonMapper.builder().findAndAddModules().build();
 
   private final OrderIdempotencyRowRepository rows;
   private final JdbcAggregateTemplate aggregateTemplate;
@@ -34,10 +44,21 @@ public class PostgresIdempotencyRepository implements IdempotencyRepository {
 
   @Override
   @Transactional(propagation = Propagation.REQUIRES_NEW)
-  public boolean claim(String subject, IdempotencyKey key, String requestFingerprint, OrderId reservedOrderId) {
+  public boolean claim(
+      String subject,
+      IdempotencyKey key,
+      String requestFingerprint,
+      OrderId reservedOrderId,
+      CartSnapshot cartSnapshot) {
     try {
       aggregateTemplate.insert(new OrderIdempotencyRow(
-          null, subject, key.value(), requestFingerprint, reservedOrderId.value()));
+          null,
+          subject,
+          key.value(),
+          requestFingerprint,
+          reservedOrderId.value(),
+          cartSnapshot.id().value(),
+          serializeLines(cartSnapshot)));
       return true;
     } catch (DuplicateKeyException exception) {
       if (!isIdempotencyKeyConflict(exception)) {
@@ -59,7 +80,9 @@ public class PostgresIdempotencyRepository implements IdempotencyRepository {
         existing.subject(),
         existing.idempotencyKey(),
         existing.requestFingerprint(),
-        orderId.value()));
+        orderId.value(),
+        existing.snapshotCartId(),
+        existing.snapshotLinesJson()));
   }
 
   private static IdempotencyRecord toDomain(OrderIdempotencyRow row) {
@@ -67,7 +90,46 @@ public class PostgresIdempotencyRepository implements IdempotencyRepository {
         row.subject(),
         new IdempotencyKey(row.idempotencyKey()),
         row.requestFingerprint(),
-        new OrderId(row.orderId()));
+        new OrderId(row.orderId()),
+        new CartSnapshot(
+            new com.example.commerce.order.domain.CartId(row.snapshotCartId()),
+            deserializeLines(row.snapshotLinesJson())));
+  }
+
+  private static String serializeLines(CartSnapshot cartSnapshot) {
+    SnapshotLine[] lines = cartSnapshot.lines().stream()
+        .map(line -> new SnapshotLine(
+            line.productId().value(),
+            line.quantity(),
+            line.unitPrice().amount(),
+            line.unitPrice().currency()))
+        .toArray(SnapshotLine[]::new);
+    try {
+      return JSON.writeValueAsString(lines);
+    } catch (JacksonException exception) {
+      throw new IllegalStateException("failed to serialize cart snapshot", exception);
+    }
+  }
+
+  private static java.util.List<OrderLine> deserializeLines(String json) {
+    try {
+      SnapshotLine[] lines = JSON.readValue(json, SnapshotLine[].class);
+      return Arrays.stream(lines)
+          .map(line -> new OrderLine(
+              new ProductId(line.productId()),
+              line.quantity(),
+              new Money(line.unitPriceAmount(), line.unitPriceCurrency())))
+          .toList();
+    } catch (JacksonException exception) {
+      throw new IllegalStateException("failed to deserialize cart snapshot", exception);
+    }
+  }
+
+  private record SnapshotLine(
+      String productId,
+      int quantity,
+      BigDecimal unitPriceAmount,
+      String unitPriceCurrency) {
   }
 
   private static boolean isIdempotencyKeyConflict(DuplicateKeyException exception) {

@@ -89,7 +89,7 @@ frontend shell, test harness), then add domain services + resource authorization
   surface as 409.
 - **Config = typed validated `@ConfigurationProperties` per service.** Secrets with no safe
   default fail closed at boot rather than shipping a placeholder (the same pattern the
-  `SecretSentinelValidator` enforces for sentinel secrets on a non-loopback bind).
+  sentinel guards enforce for sentinel secrets outside explicit local profiles).
 
 ## How to build (`PLAN.md` → "Build sequence")
 Vertical slice first: scaffold the BFF front-door + `commerce-security-common`,
@@ -160,9 +160,9 @@ Sequential foundation:
    write gate (`catalog:write` conferred by the merchant group, checked at gate 3).
 
 After the cart slice is green, parallel fan-out is the default:
-- **Catalog agent:** owns `services/catalog-service` and catalog UI/API integration.
-- **Order agent:** owns `services/order-service` and order/checkout orchestration.
-- **Payment agent:** owns `services/payment-service` and S2S payment authorization.
+- **Catalog agent:** owns `catalog-service` and catalog UI/API integration.
+- **Order agent:** owns `order-service` and order/checkout orchestration.
+- **Payment agent:** owns `payment-service` and S2S payment authorization.
 - **Frontend workflow agent:** owns ecommerce screens and TanStack Query/Router wiring that
   is not service-internal.
 - **Harness/security agent:** owns `tests/security`, `verify-all.sh`, stable check catalog,
@@ -234,8 +234,8 @@ The split is additive, not duplicative:
 
 Creating a module's `AGENTS.md` + `CLAUDE.md` stub is part of that module's scaffold
 definition-of-done. Do not create them ahead of the module's directory. Modules that will get one:
-`commerce-security-common`, `services/catalog-service`, `services/cart-service`,
-`services/order-service`, `services/payment-service`, `auth-service`, `frontend`. (`api-gateway` is
+`commerce-security-common`, `catalog-service`, `cart-service`,
+`order-service`, `payment-service`, `auth-service`, `frontend`. (`api-gateway` is
 APISIX/Lua config — add one only if it grows non-trivial; otherwise root covers it.)
 
 Template:

@@ -61,7 +61,7 @@ public final class Cart {
     if (existing.isPresent()) {
       CartItem current = existing.get();
       items.remove(current);
-      items.add(current.withAdditionalQuantity(quantity));
+      items.add(current.withAdditionalQuantity(quantity, unitPrice));
       return;
     }
     items.add(new CartItem(productId, quantity, unitPrice));
@@ -72,6 +72,10 @@ public final class Cart {
     if (!removed) {
       throw new IllegalArgumentException("cart item does not exist: " + productId.value());
     }
+  }
+
+  public void clearItems() {
+    items.clear();
   }
 
   public Cart copy() {

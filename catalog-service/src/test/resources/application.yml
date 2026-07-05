@@ -7,3 +7,9 @@ catalog:
     issuer-uri: https://issuer.example.test/realms/test
     audience: commerce-api
     jwks-uri: https://issuer.example.test/realms/test/protocol/openid-connect/certs
+# Required by commerce-web-starter's ProblemDetailFactory, which fails closed if unset. Because this
+# file shadows src/main/resources/application.yml on the test classpath, the full-context
+# (@SpringBootTest + @ServiceConnection) tests need it supplied here too, matching the main value.
+commerce:
+  error:
+    base-url: https://errors.example.com/catalog

@@ -22,10 +22,10 @@ public class ProblemDetailFactory {
 
   private static final String TRACE_ID_MDC_KEY = "traceId";
 
-  private final CommerceErrorProperties properties;
+  private final String baseUrl;
 
   public ProblemDetailFactory(CommerceErrorProperties properties) {
-    this.properties = properties;
+    this.baseUrl = requireConfiguredBaseUrl(properties.getBaseUrl());
   }
 
   /**
@@ -46,11 +46,21 @@ public class ProblemDetailFactory {
   }
 
   private String typeFor(String slug) {
-    String base = properties.getBaseUrl();
-    if (base.endsWith("/")) {
-      return base + slug;
+    if (baseUrl.endsWith("/")) {
+      return baseUrl + slug;
     }
-    return base + "/" + slug;
+    return baseUrl + "/" + slug;
+  }
+
+  private static String requireConfiguredBaseUrl(String baseUrl) {
+    if (baseUrl == null || baseUrl.isBlank()) {
+      throw new IllegalStateException("commerce.error.base-url must be configured");
+    }
+    URI uri = URI.create(baseUrl);
+    if (!uri.isAbsolute() || "about".equalsIgnoreCase(uri.getScheme())) {
+      throw new IllegalStateException("commerce.error.base-url must be an absolute non-about URI");
+    }
+    return baseUrl;
   }
 
   private static String errorCode(String slug) {

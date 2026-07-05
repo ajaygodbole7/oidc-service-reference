@@ -81,6 +81,16 @@ export type CatalogProductDraft = {
   readonly inventoryStatus: InventoryStatus;
 };
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 // --- Fetchers ---------------------------------------------------------------
 
 export async function fetchCatalogProducts(signal: AbortSignal): Promise<readonly CatalogProduct[]> {
@@ -90,7 +100,7 @@ export async function fetchCatalogProducts(signal: AbortSignal): Promise<readonl
     signal
   });
   if (signal.aborted) throw new DOMException("Request aborted", "AbortError");
-  if (!response.ok) throw new Error(`Catalog request failed (${response.status})`);
+  if (!response.ok) throw await errorFromResponse(response, "Catalog request failed");
 
   const body = (await response.json()) as unknown;
   if (!isCatalogResponse(body)) throw new Error("Catalog response had an unexpected shape");
@@ -104,7 +114,7 @@ export async function fetchProduct(productId: string, signal: AbortSignal): Prom
     signal
   });
   if (signal.aborted) throw new DOMException("Request aborted", "AbortError");
-  if (!response.ok) throw new Error(`Product request failed (${response.status})`);
+  if (!response.ok) throw await errorFromResponse(response, "Product request failed");
 
   const body = (await response.json()) as unknown;
   if (!isCatalogProduct(body)) throw new Error("Product response had an unexpected shape");
@@ -118,7 +128,7 @@ export async function fetchCart(signal: AbortSignal): Promise<Cart> {
   });
   if (signal.aborted) throw new DOMException("Request aborted", "AbortError");
   if (response.status === 404) return emptyCart();
-  if (!response.ok) throw new Error(`Cart request failed (${response.status})`);
+  if (!response.ok) throw await errorFromResponse(response, "Cart request failed");
 
   const body = (await response.json()) as unknown;
   if (!isWireCart(body)) throw new Error("Cart response had an unexpected shape");
@@ -145,7 +155,7 @@ export async function addCartItem(productId: string, quantity: number): Promise<
     method: "POST",
     body: { productId, quantity }
   });
-  if (!response.ok) throw new Error(`Add to cart failed (${response.status})`);
+  if (!response.ok) throw await errorFromResponse(response, "Add to cart failed");
 
   const body = (await response.json()) as unknown;
   if (!isWireCart(body)) throw new Error("Cart response had an unexpected shape");
@@ -156,7 +166,7 @@ export async function removeCartItem(productId: string): Promise<Cart> {
   const response = await callApi(`/api/cart/items/${encodeURIComponent(productId)}`, {
     method: "DELETE"
   });
-  if (!response.ok) throw new Error(`Remove from cart failed (${response.status})`);
+  if (!response.ok) throw await errorFromResponse(response, "Remove from cart failed");
 
   const body = (await response.json()) as unknown;
   if (!isWireCart(body)) throw new Error("Cart response had an unexpected shape");
@@ -176,7 +186,7 @@ export async function placeOrder(
     headers: { "Idempotency-Key": idempotencyKey },
     body: command
   });
-  if (!response.ok) throw new Error(`Checkout failed (${response.status})`);
+  if (!response.ok) throw await errorFromResponse(response, "Checkout failed");
 
   const body = (await response.json()) as unknown;
   if (!isOrder(body)) throw new Error("Order response had an unexpected shape");
@@ -189,7 +199,7 @@ export async function fetchOrder(orderId: string, signal: AbortSignal): Promise<
     signal
   });
   if (signal.aborted) throw new DOMException("Request aborted", "AbortError");
-  if (!response.ok) throw new Error(`Order request failed (${response.status})`);
+  if (!response.ok) throw await errorFromResponse(response, "Order request failed");
 
   const body = (await response.json()) as unknown;
   if (!isOrder(body)) throw new Error("Order response had an unexpected shape");
@@ -203,7 +213,7 @@ export async function fetchOrders(signal: AbortSignal, cursor?: string): Promise
     signal
   });
   if (signal.aborted) throw new DOMException("Request aborted", "AbortError");
-  if (!response.ok) throw new Error(`Orders request failed (${response.status})`);
+  if (!response.ok) throw await errorFromResponse(response, "Orders request failed");
 
   const body = (await response.json()) as unknown;
   if (!isOrderList(body)) throw new Error("Orders response had an unexpected shape");
@@ -218,7 +228,7 @@ export async function createCatalogProduct(draft: CatalogProductDraft): Promise<
     method: "POST",
     body: productDraftBody(draft, true)
   });
-  if (!response.ok) throw new Error(`Create product failed (${response.status})`);
+  if (!response.ok) throw await errorFromResponse(response, "Create product failed");
 
   const body = (await response.json()) as unknown;
   if (!isCatalogProduct(body)) throw new Error("Product response had an unexpected shape");
@@ -233,7 +243,7 @@ export async function updateCatalogProduct(
     method: "PUT",
     body: productDraftBody(draft, false)
   });
-  if (!response.ok) throw new Error(`Update product failed (${response.status})`);
+  if (!response.ok) throw await errorFromResponse(response, "Update product failed");
 
   const body = (await response.json()) as unknown;
   if (!isCatalogProduct(body)) throw new Error("Product response had an unexpected shape");
@@ -353,7 +363,10 @@ function isInventoryStatus(value: unknown): value is InventoryStatus {
 }
 
 function isSameOriginImagePath(value: unknown): value is string {
-  return typeof value === "string" && (value.startsWith("/") || value.startsWith("./"));
+  if (typeof value !== "string") return false;
+  if (value.includes("://")) return false;
+  if (value.startsWith("//") || value.startsWith("/\\")) return false;
+  return value.startsWith("/") || value.startsWith("./");
 }
 
 // --- Formatters -------------------------------------------------------------
@@ -400,4 +413,25 @@ function productDraftBody(
     price: formatPriceString(draft.priceCents),
     inventoryStatus: draft.inventoryStatus
   };
+}
+
+async function errorFromResponse(response: Response, fallback: string): Promise<Error> {
+  const statusMessage = `${fallback} (${response.status})`;
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("json")) return new ApiError(statusMessage, response.status);
+  try {
+    const body = (await response.json()) as unknown;
+    if (body !== null && typeof body === "object") {
+      const problem = body as Record<string, unknown>;
+      if (typeof problem.detail === "string" && problem.detail.trim() !== "") {
+        return new ApiError(problem.detail, response.status);
+      }
+      if (typeof problem.title === "string" && problem.title.trim() !== "") {
+        return new ApiError(`${problem.title} (${response.status})`, response.status);
+      }
+    }
+  } catch {
+    return new ApiError(statusMessage, response.status);
+  }
+  return new ApiError(statusMessage, response.status);
 }

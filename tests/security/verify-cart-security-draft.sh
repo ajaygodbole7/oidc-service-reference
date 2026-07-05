@@ -15,7 +15,7 @@ fail_check() { printf 'FAIL %s - %s\n' "$1" "$2" >&2; exit 1; }
 info() { printf '==> %s\n' "$*"; }
 
 has_cart_service() {
-  if [ -f "$root/cart-service/pom.xml" ] || [ -f "$root/services/cart-service/pom.xml" ]; then
+  if [ -f "$root/cart-service/pom.xml" ]; then
     return 0
   fi
   return 1

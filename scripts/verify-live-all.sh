@@ -68,8 +68,9 @@ fi
 
 # Each harness with SKIP_UP=1 reuses this stack (and the Vite server above) and handles its own
 # auth-service recreate + APISIX restart. Run sequentially so they never contend on the stack.
+E2E_AUTH_SKIP_UP=1 sh scripts/e2e-auth.sh
 CART_SECURITY_SKIP_UP=1 sh tests/security/verify-cart-security-live.sh
 CATALOG_SECURITY_SKIP_UP=1 sh tests/security/verify-catalog-security-live.sh
 ORDER_PAYMENT_SECURITY_SKIP_UP=1 sh tests/security/verify-order-payment-security-live.sh
 
-success "full local live acceptance completed — cart, catalog, and order/payment live SEC gates green"
+success "full local live acceptance completed — browser token boundary, cart, catalog, and order/payment live SEC gates green"

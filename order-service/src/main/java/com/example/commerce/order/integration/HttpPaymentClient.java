@@ -17,8 +17,8 @@ import org.springframework.web.client.RestClient;
 
 /**
  * Service-to-service {@link PaymentClient}: obtains a client-credentials token for the
- * order-service Keycloak client (whose default scopes mint {@code aud=payment-service} and
- * {@code scope=payments:authorize}) and calls payment-service
+ * order-service Keycloak client, explicitly requesting only the payment audience and
+ * {@code payments:authorize} scope, and calls payment-service
  * {@code /internal/payments/authorize} with it.
  *
  * <p>Fails closed: any token-acquisition or authorization failure throws a
@@ -38,6 +38,8 @@ import org.springframework.web.client.RestClient;
  * Keycloak/payment-service would pin the checkout thread.
  */
 public final class HttpPaymentClient implements PaymentClient {
+
+  private static final String TOKEN_SCOPE = "payment.audience payments:authorize";
 
   private final RestClient http;
   private final String authorizeUri;
@@ -72,7 +74,8 @@ public final class HttpPaymentClient implements PaymentClient {
               command.orderId().value(),
               command.userSub(),
               command.amount().amount(),
-              command.amount().currency()))
+              command.amount().currency(),
+              command.paymentMethodId()))
           .retrieve()
           .body(PaymentAuthorizeResponse.class);
     } catch (HttpServerErrorException serverError) {
@@ -100,6 +103,7 @@ public final class HttpPaymentClient implements PaymentClient {
     form.add("grant_type", "client_credentials");
     form.add("client_id", clientId);
     form.add("client_secret", clientSecret);
+    form.add("scope", TOKEN_SCOPE);
     Map<?, ?> body;
     try {
       body = http.post()
@@ -145,7 +149,8 @@ public final class HttpPaymentClient implements PaymentClient {
     return false;
   }
 
-  record PaymentAuthorizeRequest(String orderId, String userSub, BigDecimal amount, String currency) {
+  record PaymentAuthorizeRequest(
+      String orderId, String userSub, BigDecimal amount, String currency, String paymentMethodId) {
   }
 
   record PaymentAuthorizeResponse(String paymentId, String orderId, String status) {

@@ -26,8 +26,11 @@ import org.springframework.web.client.RestClientResponseException;
  */
 public final class HttpCartLookup implements CartLookup {
 
+  private static final String TOKEN_SCOPE = "cart.audience carts:read carts:write";
+
   private final RestClient http;
   private final String snapshotUri;
+  private final String clearUri;
   private final String tokenUri;
   private final String clientId;
   private final String clientSecret;
@@ -35,11 +38,13 @@ public final class HttpCartLookup implements CartLookup {
   public HttpCartLookup(
       RestClient http,
       String snapshotUri,
+      String clearUri,
       String tokenUri,
       String clientId,
       String clientSecret) {
     this.http = http;
     this.snapshotUri = snapshotUri;
+    this.clearUri = clearUri;
     this.tokenUri = tokenUri;
     this.clientId = clientId;
     this.clientSecret = clientSecret;
@@ -74,11 +79,26 @@ public final class HttpCartLookup implements CartLookup {
         .toList()));
   }
 
+  @Override
+  public void clearCurrentCartForSubject(String subject, CartId cartId) {
+    String token = fetchServiceToken();
+    try {
+      http.delete()
+          .uri(clearUri, subject, cartId.value())
+          .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+          .retrieve()
+          .toBodilessEntity();
+    } catch (RestClientException clearError) {
+      throw unavailable(clearError);
+    }
+  }
+
   private String fetchServiceToken() {
     MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
     form.add("grant_type", "client_credentials");
     form.add("client_id", clientId);
     form.add("client_secret", clientSecret);
+    form.add("scope", TOKEN_SCOPE);
     Map<?, ?> body;
     try {
       body = http.post()

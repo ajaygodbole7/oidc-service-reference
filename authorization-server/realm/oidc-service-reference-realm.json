@@ -272,6 +272,15 @@
       }
     },
     {
+      "name": "carts:write",
+      "description": "Clear consumed carts from Cart Service after Order Service checkout.",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
       "name": "orders:read",
       "description": "Read the caller's own orders.",
       "protocol": "openid-connect",
@@ -470,7 +479,23 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "defaultClientScopes": ["payment.audience", "payments:authorize", "cart.audience", "carts:read"]
+      "defaultClientScopes": [],
+      "optionalClientScopes": ["payment.audience", "payments:authorize", "cart.audience", "carts:read", "carts:write"]
+    },
+    {
+      "clientId": "payment-probe",
+      "name": "Payment negative-test probe (confidential)",
+      "description": "Local harness client that can request payment audience/scope but must still fail payment-service's expected-client gate.",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "LOCAL_DEV_PAYMENT_PROBE_SECRET__CHANGE_BEFORE_DEPLOY",
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [],
+      "optionalClientScopes": ["payment.audience", "payments:authorize"]
     }
   ]
 }

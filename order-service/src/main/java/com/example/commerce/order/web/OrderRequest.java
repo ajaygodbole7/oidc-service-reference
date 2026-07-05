@@ -1,6 +1,7 @@
 package com.example.commerce.order.web;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 public final class OrderRequest {
 
@@ -8,7 +9,7 @@ public final class OrderRequest {
   }
 
   public record Checkout(
-      @NotBlank String paymentMethodId,
-      @NotBlank String shippingPostalCode) {
+      @NotBlank @Size(max = 128) String paymentMethodId,
+      @NotBlank @Size(max = 32) String shippingPostalCode) {
   }
 }

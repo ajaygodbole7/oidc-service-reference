@@ -14,6 +14,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -136,9 +137,23 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   @Override
   protected ResponseEntity<Object> handleServletRequestBindingException(
       ServletRequestBindingException exception, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-    log(HttpStatus.UNAUTHORIZED, "missing authenticated principal", exception);
-    return object(
-        problem(HttpStatus.UNAUTHORIZED, "Unauthorized", "missing-principal", "missing authenticated principal"));
+    if (isMissingCommercePrincipal(exception)) {
+      log(HttpStatus.UNAUTHORIZED, "missing authenticated principal", exception);
+      return object(
+          problem(HttpStatus.UNAUTHORIZED, "Unauthorized", "missing-principal", "missing authenticated principal"));
+    }
+    log(HttpStatus.BAD_REQUEST, "request binding failed", exception);
+    return object(problem(HttpStatus.BAD_REQUEST, "Invalid request", "request-binding-failed", "request binding failed"));
+  }
+
+  @Override
+  protected ResponseEntity<Object> handleMissingServletRequestParameter(
+      MissingServletRequestParameterException exception,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    log(HttpStatus.BAD_REQUEST, "request binding failed", exception);
+    return object(problem(HttpStatus.BAD_REQUEST, "Invalid request", "request-binding-failed", "request binding failed"));
   }
 
   @Override
@@ -146,6 +161,30 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       HttpMessageNotReadableException exception, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
     log(HttpStatus.BAD_REQUEST, "request body was unreadable", exception);
     return object(problem(HttpStatus.BAD_REQUEST, "Invalid request", "unreadable-body", "request body was unreadable"));
+  }
+
+  @Override
+  protected ResponseEntity<Object> handleExceptionInternal(
+      Exception exception,
+      @org.jspecify.annotations.Nullable Object body,
+      HttpHeaders headers,
+      HttpStatusCode statusCode,
+      WebRequest request) {
+    HttpStatus status = HttpStatus.resolve(statusCode.value());
+    if (status == null) {
+      status = HttpStatus.INTERNAL_SERVER_ERROR;
+    }
+    if (body instanceof ProblemDetail problem
+        && problem.getProperties() != null
+        && problem.getProperties().containsKey("errorCode")) {
+      return object(problem);
+    }
+    if (status.is4xxClientError()) {
+      log(status, "request could not be processed", exception);
+      return object(problem(status, titleFor(status), "framework-request-error", "request could not be processed"));
+    }
+    log(status, "framework error", exception);
+    return object(problem(status, titleFor(status), "framework-error", "framework error"));
   }
 
   // ---- builders
@@ -166,6 +205,25 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
   private static @org.jspecify.annotations.Nullable String currentTraceId() {
     return MDC.get(TRACE_ID_MDC_KEY);
+  }
+
+  private static boolean isMissingCommercePrincipal(ServletRequestBindingException exception) {
+    String message = String.valueOf(exception.getMessage());
+    return message.contains("commercePrincipal");
+  }
+
+  private static String titleFor(HttpStatus status) {
+    return switch (status) {
+      case BAD_REQUEST -> "Invalid request";
+      case UNAUTHORIZED -> "Unauthorized";
+      case FORBIDDEN -> "Forbidden";
+      case NOT_FOUND -> "Resource not found";
+      case METHOD_NOT_ALLOWED -> "Method not allowed";
+      case CONFLICT -> "Conflict";
+      case UNPROCESSABLE_ENTITY -> "Business rule violation";
+      case SERVICE_UNAVAILABLE -> "Service unavailable";
+      default -> status.is4xxClientError() ? "Invalid request" : "Internal server error";
+    };
   }
 
   /** 404 -> INFO, other 4xx -> WARN, 5xx -> ERROR with stacktrace. Never the body. */

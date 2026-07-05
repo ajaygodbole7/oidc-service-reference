@@ -17,14 +17,14 @@ fail_check() { printf 'FAIL %s - %s\n' "$1" "$2" >&2; exit 1; }
 info() { printf '==> %s\n' "$*"; }
 
 has_order_service() {
-  if [ -f "$root/order-service/pom.xml" ] || [ -f "$root/services/order-service/pom.xml" ]; then
+  if [ -f "$root/order-service/pom.xml" ]; then
     return 0
   fi
   return 1
 }
 
 has_payment_service() {
-  if [ -f "$root/payment-service/pom.xml" ] || [ -f "$root/services/payment-service/pom.xml" ]; then
+  if [ -f "$root/payment-service/pom.xml" ]; then
     return 0
   fi
   return 1

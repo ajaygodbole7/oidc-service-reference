@@ -18,10 +18,17 @@ check_file() {
 
 check_absent_in() {
   id="$1"; pattern="$2"; purpose="$3"; shift 3
-  if grep -Hn "$pattern" "$@" >/tmp/oidc-service-reference-verify.out 2>/dev/null; then
+  for path in "$@"; do
+    [ -e "$path" ] || fail_check "$id" "missing $path; $purpose"
+  done
+  grep_status=0
+  grep -Hn "$pattern" "$@" >/tmp/oidc-service-reference-verify.out 2>/tmp/oidc-service-reference-verify.err \
+    || grep_status=$?
+  if [ "$grep_status" -eq 0 ]; then
     cat /tmp/oidc-service-reference-verify.out >&2
     fail_check "$id" "$purpose"
   fi
+  [ "$grep_status" -eq 1 ] || { cat /tmp/oidc-service-reference-verify.err >&2; fail_check "$id" "$purpose"; }
   pass "$id" "$purpose"
 }
 
@@ -59,8 +66,12 @@ check_absent_in HARNESS-NO-NPM-RANGES '"[~^*]' \
   frontend/package.json
 
 sh scripts/verify-architecture.sh
+sh scripts/verify-secret-scan.sh
+sh scripts/verify-api-gateway.sh
+sh scripts/verify-auth-service.sh
 sh scripts/verify-commerce-security-common.sh
 sh scripts/verify-commerce-web-starter.sh
+sh scripts/verify-contract-drift.sh
 SMOKE_SKIP_DISCOVERY=1 sh authorization-server/tests/smoke.sh
 sh scripts/verify-cart-service.sh
 sh scripts/verify-catalog-service.sh
@@ -112,9 +123,9 @@ else
   pending HARNESS-SERVICE-HEALTH "docker not available on PATH"
 fi
 
-pending SEC-NO-BROWSER-TOKENS "requires live auth flow through APISIX and frontend"
+pending SEC-NO-BROWSER-TOKENS "run sh scripts/e2e-auth.sh for the live APISIX/frontend token-boundary proof"
 pending SEC-NON-COMMERCE-AUD "run sh tests/security/verify-cart-security-live.sh SEC-NON-COMMERCE-AUD for the local auth-service audience fixture"
-pending SEC-CATALOG-ANONYMOUS-READ-ONLY "run sh tests/security/verify-catalog-security-live.sh SEC-CATALOG-ANONYMOUS-READ-ONLY; anonymous GET list/detail must pass, anonymous POST/PATCH must deny, and a merchant write must succeed via the catalog:write capability (conferred by the /merchants group, read from realm_access.roles)"
+pending SEC-CATALOG-ANONYMOUS-READ-ONLY "run sh tests/security/verify-catalog-security-live.sh SEC-CATALOG-ANONYMOUS-READ-ONLY; anonymous GET list/detail must pass, anonymous POST/PUT must deny, and a merchant write must succeed via the catalog:write capability (conferred by the /merchants group, read from realm_access.roles)"
 pending SEC-CART-OWNER-ISOLATION "run sh tests/security/verify-cart-security-live.sh SEC-CART-OWNER-ISOLATION for the cross-user cart request (non-owner gets 404 via the intrinsic owner_sub check)"
 pending SEC-NO-RESOURCE-HIJACK "run sh tests/security/verify-cart-security-live.sh SEC-NO-RESOURCE-HIJACK for server-generated cart id proof"
 pending SEC-SPOOFED-IDENTITY-HEADERS "run sh tests/security/verify-cart-security-live.sh SEC-SPOOFED-IDENTITY-HEADERS for the APISIX stripped-header proof"

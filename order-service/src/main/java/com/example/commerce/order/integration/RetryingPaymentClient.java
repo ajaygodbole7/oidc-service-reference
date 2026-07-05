@@ -61,14 +61,19 @@ public final class RetryingPaymentClient implements PaymentClient {
     if (baseMillis <= 0) {
       return;
     }
-    // Exponential ceiling for this attempt: base * 2^(attempt-1), then full jitter in [0, ceiling].
-    long ceiling = baseMillis << (attempt - 1);
-    long jittered = ThreadLocalRandom.current().nextLong(ceiling + 1);
+    long jittered = ThreadLocalRandom.current().nextLong(backoffCeilingMillis(baseMillis, attempt) + 1);
     try {
       Thread.sleep(jittered);
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       throw new PaymentClientException("payment retry backoff interrupted", interrupted);
     }
+  }
+
+  // Exponential ceiling capped at 2x base per the retry contract (attempt 1 -> base, attempt >= 2
+  // -> 2x base), so a raised maxAttempts cannot grow the per-attempt sleep unbounded. Full jitter is
+  // then drawn from [0, ceiling]. Package-private so the documented cap can be asserted directly.
+  static long backoffCeilingMillis(long baseMillis, int attempt) {
+    return Math.min(baseMillis << (attempt - 1), 2 * baseMillis);
   }
 }

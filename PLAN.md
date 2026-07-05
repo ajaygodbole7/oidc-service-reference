@@ -266,12 +266,11 @@ api-gateway/              # APISIX + bff-session.lua
 auth-service/             # OIDC client + /internal/resolve + session store
 authorization-server/     # Keycloak realm (groups/roles + claim mapping)
 commerce-security-common/ # shared security primitives
-commerce-web-starter/      # shared web cross-cutting starter (errors, ids, pagination, trace)
-services/
-  catalog-service/
-  cart-service/
-  order-service/
-  payment-service/
+commerce-web-starter/     # shared web cross-cutting starter (errors, ids, pagination, trace)
+catalog-service/
+cart-service/
+order-service/
+payment-service/
 schema/
 docs/
 scripts/
@@ -1106,9 +1105,9 @@ agent.
 Parallel fan-out ownership after cart:
 
 ```text
-catalog-service agent       -> services/catalog-service plus catalog API tests
-order-service agent         -> services/order-service plus checkout/order tests
-payment-service agent       -> services/payment-service plus S2S/payment tests
+catalog-service agent       -> catalog-service plus catalog API tests
+order-service agent         -> order-service plus checkout/order tests
+payment-service agent       -> payment-service plus S2S/payment tests
 frontend workflow agent     -> frontend ecommerce routes/screens/query wiring
 harness/security agent      -> tests/security, verify-all.sh, SEC-* catalog, ArchUnit gates
 persistence agent           -> Postgres/Flyway/Spring Data JDBC slice, after service APIs stabilize

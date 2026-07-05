@@ -54,6 +54,8 @@ sequenceDiagram
   P->>P: validate order-service token + payments:authorize
   P-->>O: authorized payment
   O->>DB: persist idempotency + order
+  O->>C: DELETE /internal/carts/by-subject/{sub}/items?cartId={cartId}
+  C->>C: validate order-service token + carts:write
   O-->>B: order confirmation
 ```
 

@@ -12,6 +12,7 @@ import com.example.commerce.cart.domain.Quantity;
 import com.example.commerce.security.AuthorizationDeniedException;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
+import com.example.commerce.security.ServicePrincipal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -191,6 +192,69 @@ class CartApplicationServiceTest {
   }
 
   @Test
+  void snapshot_for_checkout_requires_service_read_scope_before_repository_lookup() {
+    RecordingCartRepository repository = repositoryWithAliceItem();
+    CartApplicationService service = service(repository);
+
+    assertThatThrownBy(() -> service.snapshotForCheckout(
+            servicePrincipal("order-service", "carts:write"), "alice"))
+        .isInstanceOf(AuthorizationDeniedException.class)
+        .hasMessageContaining("missing required service scope carts:read");
+
+    assertThat(repository.findByOwnerSubCalls()).isZero();
+  }
+
+  @Test
+  void snapshot_for_checkout_returns_the_subject_cart_for_authorized_service() {
+    RecordingCartRepository repository = repositoryWithAliceItem();
+    CartApplicationService service = service(repository);
+
+    Cart cart = service.snapshotForCheckout(servicePrincipal("order-service", "carts:read"), "alice");
+
+    assertThat(cart.id()).isEqualTo(new CartId("alice-cart"));
+    assertThat(cart.items()).hasSize(1);
+  }
+
+  @Test
+  void clear_after_checkout_requires_service_write_scope_before_repository_lookup() {
+    RecordingCartRepository repository = repositoryWithAliceItem();
+    CartApplicationService service = service(repository);
+
+    assertThatThrownBy(() -> service.clearAfterCheckout(
+            servicePrincipal("order-service", "carts:read"), "alice", new CartId("alice-cart")))
+        .isInstanceOf(AuthorizationDeniedException.class)
+        .hasMessageContaining("missing required service scope carts:write");
+
+    assertThat(repository.findByOwnerSubCalls()).isZero();
+    assertThat(repository.saveCount()).isZero();
+  }
+
+  @Test
+  void clear_after_checkout_clears_the_matching_current_cart() {
+    RecordingCartRepository repository = repositoryWithAliceItem();
+    CartApplicationService service = service(repository);
+
+    service.clearAfterCheckout(
+        servicePrincipal("order-service", "carts:read", "carts:write"), "alice", new CartId("alice-cart"));
+
+    assertThat(repository.saveCount()).isEqualTo(1);
+    assertThat(repository.findById(new CartId("alice-cart")).orElseThrow().items()).isEmpty();
+  }
+
+  @Test
+  void clear_after_checkout_refuses_to_clear_a_different_current_cart_id() {
+    RecordingCartRepository repository = repositoryWithAliceItem();
+    CartApplicationService service = service(repository);
+
+    assertThatThrownBy(() -> service.clearAfterCheckout(
+            servicePrincipal("order-service", "carts:read", "carts:write"), "alice", new CartId("stale-cart")))
+        .isInstanceOf(CartNotFoundException.class);
+
+    assertThat(repository.saveCount()).isZero();
+    assertThat(repository.findById(new CartId("alice-cart")).orElseThrow().items()).hasSize(1);
+  }
+
+  @Test
   void add_item_prices_from_the_catalog_not_the_caller() {
     RecordingCartRepository repository = new RecordingCartRepository(List.of());
     CartApplicationService service = new CartApplicationService(
@@ -237,6 +301,10 @@ class CartApplicationServiceTest {
 
   private static CommercePrincipal principal(String subject, String... scopes) {
     return new CommercePrincipal(subject, Set.of(scopes), "fingerprint-" + subject);
+  }
+
+  private static ServicePrincipal servicePrincipal(String clientId, String... scopes) {
+    return new ServicePrincipal(clientId, Set.of(scopes), "fingerprint-" + clientId);
   }
 
   private static AddItemCommand addItemCommand() {

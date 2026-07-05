@@ -4,22 +4,35 @@ oidc-service-reference is a reference implementation, not a production service. 
 as-is. This file describes the local security posture; the model itself is documented under
 `docs/`.
 
-## Local secrets and loopback binding
+## Local secrets and explicit local profiles
 
 The local stack uses placeholder secrets that end in `CHANGE_BEFORE_DEPLOY` (the gateway client
-secret, the Postgres password, the CSRF signing key). They are safe only because every port binds
-to loopback and the values are obvious placeholders.
+secret, the Postgres password, the CSRF signing key). They are safe only for explicit local-dev
+profiles and because the reference stack binds browser-facing ports to loopback.
 
-Auth Service runs `SecretSentinelValidator` at startup: it refuses to boot when it sees a
-`CHANGE_BEFORE_DEPLOY` sentinel while configured for a non-loopback address. A real deployment
-replaces every secret, and this boot check fails closed if a placeholder is left in a non-local
-configuration.
+Auth Service runs `SecretSentinelValidator` at startup: outside an explicit local profile
+(`local`, `dev`, or `test`), it refuses to boot with sentinel secrets, a weak CSRF/cookie-signing
+key, or a missing `APP_BASE_URL`. Domain services use the same profile-based sentinel rule for
+their datasource and service-client secrets. No active profile is treated as non-local, so a copied
+artifact cannot accidentally run with dev secrets just because a deploy forgot to set a profile.
 
 Config binding also demonstrates a stronger fail-closed rule for secrets that have no safe
 default: the property is marked `@NotBlank` with no fallback value, so an unset value fails
 validation and the context refuses to start, unconditionally, rather than silently shipping a dev
-value. There is no loopback or sentinel condition on that kind of check: the value must be
-supplied or the service does not boot.
+value. There is no profile or sentinel condition on that kind of check: the value must be supplied
+or the service does not boot.
+
+### D-1: unsafe by omission
+
+The unsafe default is not "local unless told otherwise." A process is local only when it opts into
+an explicit local profile. This is why the sentinel guards fail closed when no profile is active:
+forgetting production configuration must stop the process, not silently run local dev defaults.
+
+### S-5: bounded session resolution
+
+The gateway resolves sessions through Auth Service `/internal/resolve` using a short timeout and a
+service token. That timeout must stay comfortably below the gateway's own resolve timeout so a slow
+or failed Auth Service produces a bounded 401/5xx path instead of pinning gateway workers.
 
 ## The security model
 

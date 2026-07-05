@@ -36,4 +36,12 @@ public final class InMemoryCartLookup implements CartLookup {
   public Optional<CartSnapshot> findCurrentCartForSubject(String subject) {
     return Optional.ofNullable(cartsBySubject.get(subject));
   }
+
+  @Override
+  public void clearCurrentCartForSubject(String subject, CartId cartId) {
+    CartSnapshot existing = cartsBySubject.get(subject);
+    if (existing != null && existing.id().equals(cartId)) {
+      cartsBySubject.remove(subject);
+    }
+  }
 }

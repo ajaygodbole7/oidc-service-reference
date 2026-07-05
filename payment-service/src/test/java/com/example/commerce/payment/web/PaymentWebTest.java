@@ -39,7 +39,9 @@ class PaymentWebTest {
   private final PaymentApplicationService service = new PaymentApplicationService(
       repository,
       tsidGenerator(),
-      Clock.fixed(Instant.parse("2026-06-20T12:00:00Z"), ZoneOffset.UTC));
+      Clock.fixed(Instant.parse("2026-06-20T12:00:00Z"), ZoneOffset.UTC),
+      "order-service",
+      "payments:authorize");
   private final MockMvc mockMvc = MockMvcBuilders
       .standaloneSetup(new PaymentController(service))
       .addFilters(new ServicePrincipalFilter(this::principalForToken, problemDetailWriter()))
@@ -214,7 +216,8 @@ class PaymentWebTest {
           "orderId": "%s",
           "userSub": "%s",
           "amount": %s,
-          "currency": "USD"
+          "currency": "USD",
+          "paymentMethodId": "pm-card-1"
         }
         """.formatted(orderId, userSub, amount);
   }

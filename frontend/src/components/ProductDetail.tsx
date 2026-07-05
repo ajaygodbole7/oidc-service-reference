@@ -9,7 +9,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import {
   addCartItem,
-  emptyCart,
   formatInventoryStatus,
   formatMoney,
   type Cart,
@@ -75,10 +74,9 @@ function BackToCatalog() {
 }
 
 // The "Add to cart" Action. The cart count is shared with the header badge via
-// the TanStack Query cache, so the success path is: (1) optimistically bump the
-// cached cart so the header badge updates instantly, (2) POST through
-// addCartItem (callApi → CSRF + 401 handling), (3) invalidate the cart query so
-// the authoritative server cart reconciles the optimistic guess.
+// the TanStack Query cache, so the success path is: (1) POST through addCartItem
+// (callApi -> CSRF + 401 handling), (2) invalidate the cart query so the
+// authoritative server cart reconciles the badge.
 //
 // useOptimistic drives the LOCAL pending affordance: while the Action is in
 // flight, optimisticAdded flips to the just-submitted quantity so the button
@@ -99,11 +97,9 @@ function AddToCart({ product }: { readonly product: CatalogProduct }) {
     async () => {
       addOptimisticQuantity(quantity);
 
-      // Optimistically reflect the add in the shared cart cache so the header
-      // badge increments before the network settles.
+      // Mark the cart query touched without inventing a cart for anonymous users.
       queryClient.setQueryData<Cart>(cartQueryOptions().queryKey, (current) => {
-        const base = current ?? emptyCart();
-        return { ...base, items: [...base.items] };
+        return current === undefined ? undefined : { ...current, items: [...current.items] };
       });
 
       try {

@@ -31,7 +31,12 @@ final class CartServicePrincipalFilter extends OncePerRequestFilter {
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {
-    return !request.getRequestURI().startsWith("/internal/carts/");
+    return !requestPath(request).startsWith("/internal/");
+  }
+
+  private static String requestPath(HttpServletRequest request) {
+    String path = request.getServletPath();
+    return path == null || path.isBlank() ? request.getRequestURI() : path;
   }
 
   @Override

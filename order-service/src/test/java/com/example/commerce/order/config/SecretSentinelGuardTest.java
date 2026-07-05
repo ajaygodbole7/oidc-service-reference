@@ -12,8 +12,8 @@ import org.springframework.mock.env.MockEnvironment;
 /**
  * Focused unit tests for order-service's boot-time sentinel guard. Avoids @SpringBootTest
  * because the guard's behavior is entirely a function of the resolved properties + the active
- * profiles; we want fast, single-purpose assertions. order-service guards two sentinel-defaulted
- * secrets (datasource password + payment client secret).
+ * profiles; we want fast, single-purpose assertions. order-service guards three sentinel-defaulted
+ * secrets (datasource password, cart client secret, and payment client secret).
  */
 @ExtendWith(OutputCaptureExtension.class)
 class SecretSentinelGuardTest {
@@ -40,9 +40,22 @@ class SecretSentinelGuardTest {
     env.setActiveProfiles("staging");
     env.setProperty("spring.datasource.password", "real-password");
     env.setProperty("order.payment.client-secret", CLIENT_SECRET_SENTINEL);
+    env.setProperty("order.cart.client-secret", "real-secret");
     assertThatThrownBy(() -> new SecretSentinelGuard(env).validateOnStartup())
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("Refusing to run with default dev secrets");
+  }
+
+  @Test
+  void refusesToStart_whenCartClientSecretUsesSentinelUnderNonLocalProfile() {
+    var env = new MockEnvironment();
+    env.setActiveProfiles("staging");
+    env.setProperty("spring.datasource.password", "real-password");
+    env.setProperty("order.payment.client-secret", "real-secret");
+    env.setProperty("order.cart.client-secret", CLIENT_SECRET_SENTINEL);
+    assertThatThrownBy(() -> new SecretSentinelGuard(env).validateOnStartup())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("ORDER_CART_CLIENT_SECRET");
   }
 
   @Test
@@ -53,10 +66,12 @@ class SecretSentinelGuardTest {
     env.setActiveProfiles("local");
     env.setProperty("spring.datasource.password", DATASOURCE_SENTINEL);
     env.setProperty("order.payment.client-secret", CLIENT_SECRET_SENTINEL);
+    env.setProperty("order.cart.client-secret", CLIENT_SECRET_SENTINEL);
     new SecretSentinelGuard(env).validateOnStartup();
     // reached here without throwing — local profile must not fail closed
     assertThat(out.getOut()).contains("ORDER_DATASOURCE_PASSWORD is the local-dev sentinel");
     assertThat(out.getOut()).contains("ORDER_PAYMENT_CLIENT_SECRET is the local-dev sentinel");
+    assertThat(out.getOut()).contains("ORDER_CART_CLIENT_SECRET is the local-dev sentinel");
   }
 
   @Test
@@ -68,6 +83,7 @@ class SecretSentinelGuardTest {
     env.setActiveProfiles("test-fixture");
     env.setProperty("spring.datasource.password", DATASOURCE_SENTINEL);
     env.setProperty("order.payment.client-secret", CLIENT_SECRET_SENTINEL);
+    env.setProperty("order.cart.client-secret", CLIENT_SECRET_SENTINEL);
     new SecretSentinelGuard(env).validateOnStartup();
     assertThat(out.getOut()).contains("local-dev sentinel");
   }
@@ -77,6 +93,7 @@ class SecretSentinelGuardTest {
     var env = new MockEnvironment();
     env.setProperty("spring.datasource.password", "real-password");
     env.setProperty("order.payment.client-secret", "real-secret");
+    env.setProperty("order.cart.client-secret", "real-secret");
     new SecretSentinelGuard(env).validateOnStartup();
     assertThat(out.getOut()).doesNotContain("local-dev sentinel");
   }

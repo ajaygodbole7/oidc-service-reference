@@ -54,6 +54,7 @@ const realmRoles = new Set(((realm.roles || {}).realm || []).map((r) => r.name))
 const auth = clients.get("commerce-auth");
 const apiGateway = clients.get("commerce-api-gateway");
 const service = clients.get("order-service");
+const paymentProbe = clients.get("payment-probe");
 const audScope = scopes.get("api.audience");
 const paymentAudScope = scopes.get("payment.audience");
 const authInternalScope = scopes.get("auth.internal");
@@ -144,18 +145,27 @@ assert(service.serviceAccountsEnabled === true, "service accounts must be enable
 assert(service.implicitFlowEnabled === false, "service implicit flow must be disabled");
 assert(service.standardFlowEnabled === false, "service standard flow must be disabled");
 assert(service.directAccessGrantsEnabled === false, "service direct grants must be disabled");
-assert(service.defaultClientScopes.includes("payment.audience"),
-       "order-service default scopes must include payment.audience");
-assert(service.defaultClientScopes.includes("payments:authorize"),
-       "order-service default scopes must include payments:authorize");
-assert(service.defaultClientScopes.includes("cart.audience"),
-       "order-service default scopes must include cart.audience");
-assert(service.defaultClientScopes.includes("carts:read"),
-       "order-service default scopes must include carts:read");
+assert(scopes.has("carts:write"), "missing carts:write client scope");
+assert(scopes.get("carts:write").attributes["include.in.token.scope"] === "true",
+       "carts:write must be emitted in the access-token scope claim");
+for (const scope of ["payment.audience", "payments:authorize", "cart.audience", "carts:read", "carts:write"]) {
+  assert(!(service.defaultClientScopes || []).includes(scope),
+         `order-service default scopes must not include ${scope}; S2S callers request target-specific scopes`);
+  assert((service.optionalClientScopes || []).includes(scope),
+         `order-service optional scopes must include ${scope}`);
+}
 assert(!service.defaultClientScopes.includes("api.audience"),
        "order-service client-credentials token must not default to commerce-api audience");
 assert(!service.defaultClientScopes.includes("service.jobs"),
        "order-service client-credentials token must not use the old service.jobs scope");
+
+assert(paymentProbe, "missing payment-probe negative-test client");
+assert(paymentProbe.publicClient === false, "payment-probe client must be confidential");
+assert(paymentProbe.serviceAccountsEnabled === true, "payment-probe service accounts must be enabled");
+for (const scope of ["payment.audience", "payments:authorize"]) {
+  assert((paymentProbe.optionalClientScopes || []).includes(scope),
+         `payment-probe optional scopes must include ${scope}`);
+}
 
 assert(scopes.has("payments:authorize"), "missing payments:authorize client scope");
 assert(scopes.get("payments:authorize").attributes["include.in.token.scope"] === "true",
@@ -268,6 +278,7 @@ if ! curl -fsS \
     -d "grant_type=client_credentials" \
     -d "client_id=order-service" \
     --data-urlencode "client_secret=${service_secret}" \
+    --data-urlencode "scope=payment.audience payments:authorize" \
     "$issuer/protocol/openid-connect/token" >"$token_json"; then
   fail "service client_credentials token issuance failed (check SERVICE_CLIENT_SECRET)"
 fi

@@ -25,8 +25,9 @@ root reactor or install that module before running this module standalone.
 - Order history is identity-scoped: `findPageByOwnerSub(token subject, ...)`, keyset-paged. The
   subject is from the validated token, so this is a scoped self-read, not an owner-id shortcut.
 - Checkout resolves the current user's cart server-side (never a client cart id). The by-subject
-  lookup is itself the cart authorization - the caller can only reach their own cart. Cart
-  ownership is intrinsic (checked in cart-service by owner-identity).
+  lookup is itself the cart authorization - the caller can only reach their own cart. After the
+  order is persisted and linked, order-service clears that same cart id through cart-service's
+  internal endpoint so a successful checkout consumes the cart.
 - Idempotency is claimed before `PaymentClient` is called. Same key and same request returns
   the same order; same key and different request fails before payment.
 - Payment is a port from this module's perspective. The real S2S token gate belongs to
@@ -35,15 +36,16 @@ root reactor or install that module before running this module standalone.
 ## Security contract / SEC-* cases proven here
 - `SEC-CHECKOUT-IDEMPOTENT-REPLAY`
 - `SEC-CHECKOUT-IDEMPOTENCY-COLLISION`
-- `SEC-ORDER-OWNER-CANCEL` (owner may cancel; a non-owner cancel is 404)
-- Order read/cancel is owner-only via the owner-identity check; there is no support-read path
-  (order access is owner-only; order ownership is intrinsic data).
+- Order read/cancel is owner-only via the owner-identity check; owner cancel is covered by service
+  tests, not a live `SEC-*` case yet. There is no support-read path (order access is owner-only;
+  order ownership is intrinsic data).
 
 ## Gotchas
 - Order persistence is Postgres-backed in this slice. Checkout idempotency uses a unique
   `(subject, idempotency_key)` claim row, then links the committed order in the
   `OrderCheckoutPersistence` transaction.
-- `CartLookup` remains a local fixture/port in order-service; the caller's cart is resolved by
-  subject, which is the cart authorization.
+- `CartLookup` is a port; production wiring calls cart-service through client-credentials internal
+  endpoints. The caller's cart is resolved by subject, and checkout consumes it by clearing the
+  matching cart id after order persistence.
 - Order access is authorized as data (owner-identity): the order's server-set `owner_sub` is
   checked against the authenticated subject in the application service's owner-identity check.

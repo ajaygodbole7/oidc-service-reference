@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class CommerceErrorProperties {
 
   /** Base URI for problem {@code type}. The per-exception slug is appended as {@code <base>/<slug>}. */
-  private String baseUrl = "about:blank";
+  private String baseUrl = "";
 
   public String getBaseUrl() {
     return baseUrl;

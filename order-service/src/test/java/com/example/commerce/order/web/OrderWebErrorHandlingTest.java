@@ -25,6 +25,8 @@ import com.example.commerce.order.service.OrderCheckoutPersistence;
 import com.example.commerce.order.service.PaymentAuthorization;
 import com.example.commerce.order.service.PaymentAuthorizationCommand;
 import com.example.commerce.order.service.PaymentClient;
+import com.example.commerce.order.integration.PaymentClientException;
+import com.example.commerce.order.integration.TransientPaymentException;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.ScopeAuthorizer;
 import com.example.commerce.web.error.CommerceErrorProperties;
@@ -224,6 +226,48 @@ class OrderWebErrorHandlingTest {
     assertThat(orderRepository.saveCount()).isZero();
   }
 
+  @Test
+  void checkout_payment_decline_returns_problem_json_422_without_order_commit() throws Exception {
+    RecordingOrderRepository orders = new RecordingOrderRepository(List.of());
+    MockMvc mvc = mockMvc(orders, command -> {
+      throw new PaymentClientException("payment authorization was not authorized");
+    });
+
+    mvc.perform(post("/api/orders/checkout")
+            .requestAttr("commercePrincipal", principal("alice", "orders:write"))
+            .header("Idempotency-Key", "key-payment-decline")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(checkoutJson("pm-card-1")))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.type").value("https://errors.example.com/order/payment-authorization-failed"))
+        .andExpect(jsonPath("$.title").value("Business rule violation"))
+        .andExpect(jsonPath("$.errorCode").value("PAYMENT_AUTHORIZATION_FAILED"));
+
+    assertThat(orders.saveCount()).isZero();
+  }
+
+  @Test
+  void checkout_payment_unavailable_returns_problem_json_503_without_order_commit() throws Exception {
+    RecordingOrderRepository orders = new RecordingOrderRepository(List.of());
+    MockMvc mvc = mockMvc(orders, command -> {
+      throw new TransientPaymentException("payment authorization returned a server error", new RuntimeException());
+    });
+
+    mvc.perform(post("/api/orders/checkout")
+            .requestAttr("commercePrincipal", principal("alice", "orders:write"))
+            .header("Idempotency-Key", "key-payment-unavailable")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(checkoutJson("pm-card-1")))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.type").value("https://errors.example.com/order/payment-unavailable"))
+        .andExpect(jsonPath("$.title").value("Service unavailable"))
+        .andExpect(jsonPath("$.errorCode").value("PAYMENT_UNAVAILABLE"));
+
+    assertThat(orders.saveCount()).isZero();
+  }
+
   private static String checkoutJson(String paymentMethodId) {
     return """
         {
@@ -235,6 +279,26 @@ class OrderWebErrorHandlingTest {
 
   private static CommercePrincipal principal(String subject, String... scopes) {
     return new CommercePrincipal(subject, Set.of(scopes), "fingerprint-" + subject);
+  }
+
+  private static MockMvc mockMvc(RecordingOrderRepository orderRepository, PaymentClient paymentClient) {
+    RecordingIdempotencyRepository idempotencyRepository = new RecordingIdempotencyRepository();
+    OrderApplicationService service = new OrderApplicationService(
+        orderRepository,
+        subject -> Optional.of(new CartSnapshot(new CartId(subject + "-cart"), List.of(
+            new OrderLine(new ProductId("starter-mug"), 1, Money.usd("12.50"))))),
+        idempotencyRepository,
+        new OrderCheckoutPersistence(orderRepository, idempotencyRepository),
+        paymentClient,
+        new ScopeAuthorizer(),
+        new CursorPaginator(20, 100),
+        () -> new OrderId("generated-order"),
+        Clock.fixed(NOW, ZoneOffset.UTC));
+    return MockMvcBuilders
+        .standaloneSetup(new OrderController(service))
+        .setControllerAdvice(new GlobalExceptionHandler(errorProperties()))
+        .setValidator(validator())
+        .build();
   }
 
   private static LocalValidatorFactoryBean validator() {
@@ -319,12 +383,17 @@ class OrderWebErrorHandlingTest {
     }
 
     @Override
-    public boolean claim(String subject, IdempotencyKey key, String requestFingerprint, OrderId reservedOrderId) {
+    public boolean claim(
+        String subject,
+        IdempotencyKey key,
+        String requestFingerprint,
+        OrderId reservedOrderId,
+        CartSnapshot cartSnapshot) {
       String mapKey = subject + ":" + key.value();
       if (records.containsKey(mapKey)) {
         return false;
       }
-      records.put(mapKey, new IdempotencyRecord(subject, key, requestFingerprint, reservedOrderId));
+      records.put(mapKey, new IdempotencyRecord(subject, key, requestFingerprint, reservedOrderId, cartSnapshot));
       return true;
     }
 
@@ -338,7 +407,8 @@ class OrderWebErrorHandlingTest {
       if (!existing.orderId().equals(orderId)) {
         throw new IllegalStateException("idempotency record linked to a different order");
       }
-      records.put(mapKey, new IdempotencyRecord(subject, key, existing.requestFingerprint(), orderId));
+      records.put(mapKey, new IdempotencyRecord(
+          subject, key, existing.requestFingerprint(), orderId, existing.cartSnapshot()));
     }
   }
 

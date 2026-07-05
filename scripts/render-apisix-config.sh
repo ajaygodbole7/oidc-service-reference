@@ -127,15 +127,15 @@ fi
 envsubst '${GATEWAY_CLIENT_SECRET} ${CSRF_SIGNING_KEY} ${APISIX_IDP_TOKEN_URL} ${GATEWAY_CLIENT_ID}' \
   < "$TEMPLATE" > "$RENDERED"
 
-# Strip local/test-only concessions from a production-intent render. The test
-# route block is delimited by sentinel comments in the template. The bare `sid`
+# Strip local/test-only concessions from a production-intent render. The bare `sid`
 # opt-in exists only because local dev is plain HTTP; a production-intent render
-# must require the secure `__Host-sid` envelope.
+# must require the secure `__Host-sid` envelope. The test-route strip is kept
+# idempotent so older local templates render safely too.
 if [ "${REQUIRE_NONDEV_SECRETS:-0}" = "1" ]; then
   noecho="$(mktemp)"
   sed '/# >>> test-only routes/,/# <<< test-only routes/d' "$RENDERED" > "$noecho"
   nolocal="$(mktemp)"
-  sed '/^[[:space:]]*# Local dev is plain HTTP/,/^[[:space:]]*allow_insecure_sid: true/d' "$noecho" > "$nolocal"
+  sed '/^[[:space:]]*allow_insecure_sid: true$/d' "$noecho" > "$nolocal"
   mv "$nolocal" "$RENDERED"
   rm -f "$noecho"
 fi

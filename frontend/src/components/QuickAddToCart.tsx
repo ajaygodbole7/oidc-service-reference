@@ -2,7 +2,7 @@ import { useActionState, useOptimistic } from "react";
 import { ShoppingCart } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { addCartItem, emptyCart, type Cart, type CatalogProduct } from "@/lib/commerce";
+import { addCartItem, type CatalogProduct } from "@/lib/commerce";
 import { cartQueryOptions } from "@/lib/queries";
 
 type QuickAddToCartProps = {
@@ -15,36 +15,6 @@ export function QuickAddToCart({ product }: QuickAddToCartProps) {
 
   const [error, submitAdd, isAdding] = useActionState<string | null>(async () => {
     setOptimisticAdding(true);
-    queryClient.setQueryData<Cart>(cartQueryOptions().queryKey, (current) => {
-      const base = current ?? emptyCart();
-      const existingIdx = base.items.findIndex((item) => item.productId === product.id);
-      const items =
-        existingIdx !== -1
-          ? base.items.map((item, i) =>
-              i === existingIdx
-                ? { ...item, quantity: item.quantity + 1, lineTotalCents: item.lineTotalCents + product.priceCents }
-                : item
-            )
-          : [
-            ...base.items,
-            {
-              id: product.id,
-              productId: product.id,
-              name: product.name,
-              quantity: 1,
-              unitPriceCents: product.priceCents,
-              lineTotalCents: product.priceCents
-            }
-          ];
-      const subtotalCents = items.reduce((sum, item) => sum + item.lineTotalCents, 0);
-      return {
-        ...base,
-        items,
-        subtotalCents,
-        totalCents: subtotalCents + base.estimatedTaxCents
-      };
-    });
-
     try {
       await addCartItem(product.id, 1);
       await queryClient.invalidateQueries({ queryKey: cartQueryOptions().queryKey });

@@ -1,6 +1,11 @@
 package com.example.commerce.order;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.example.commerce.order.service.OrderApplicationService;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.support.AopUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.ActiveProfiles;
@@ -12,9 +17,10 @@ import org.testcontainers.utility.DockerImageName;
 /**
  * Guards the full Spring context: the focused unit tests construct beans directly and never
  * exercise the application context, so a bean-wiring regression (e.g. depending on a
- * RestClient.Builder bean that order-service does not auto-configure) can pass every unit
- * test yet fail the container on boot. This loads the real context against real Postgres
- * (all other external clients construct lazily) and fails closed if any bean cannot be created.
+ * RestClient.Builder bean that order-service does not auto-configure, or putting @Transactional on
+ * a final app-service class) can pass every unit test yet fail the container on boot. This loads the
+ * real context against real Postgres (all other external clients construct lazily) and fails closed
+ * if any bean cannot be created.
  */
 // Default (MOCK) web environment so the loaded context matches order-service's real runtime: it
 // runs as a web application, and the starter's web beans (TsidGenerator, TraceIdFilter,
@@ -34,8 +40,11 @@ class OrderServiceContextTest {
   static PostgreSQLContainer<?> postgres =
       new PostgreSQLContainer<>(DockerImageName.parse("postgres:18.4"));
 
+  @Autowired
+  private OrderApplicationService orderApplicationService;
+
   @Test
-  void contextLoads() {
-    // Intentionally empty: success is the application context refreshing with every bean wired.
+  void transactionalApplicationServiceIsProxyable() {
+    assertThat(AopUtils.isAopProxy(orderApplicationService)).isTrue();
   }
 }

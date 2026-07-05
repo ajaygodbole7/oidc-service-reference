@@ -3,12 +3,15 @@ package com.example.commerce.order.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.example.commerce.order.domain.CartId;
 import com.example.commerce.order.domain.Money;
 import com.example.commerce.web.error.ServiceUnavailableException;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -21,6 +24,9 @@ class HttpCartLookupTest {
     RestClient.Builder builder = RestClient.builder();
     MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     server.expect(requestTo("http://keycloak/token"))
+        .andExpect(content().string(Matchers.containsString("grant_type=client_credentials")))
+        .andExpect(content().string(Matchers.containsString("client_id=order-service")))
+        .andExpect(content().string(Matchers.containsString("scope=cart.audience+carts%3Aread+carts%3Awrite")))
         .andRespond(withSuccess("{\"access_token\":\"service-token\"}", MediaType.APPLICATION_JSON));
     server.expect(requestTo("http://cart/internal/carts/by-subject/alice"))
         .andExpect(header("Authorization", "Bearer service-token"))
@@ -40,6 +46,7 @@ class HttpCartLookupTest {
     HttpCartLookup lookup = new HttpCartLookup(
         builder.build(),
         "http://cart/internal/carts/by-subject/{subject}",
+        "http://cart/internal/carts/by-subject/{subject}/items?cartId={cartId}",
         "http://keycloak/token",
         "order-service",
         "secret");
@@ -61,6 +68,7 @@ class HttpCartLookupTest {
     RestClient.Builder builder = RestClient.builder();
     MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     server.expect(requestTo("http://keycloak/token"))
+        .andExpect(content().string(Matchers.containsString("scope=cart.audience+carts%3Aread+carts%3Awrite")))
         .andRespond(withSuccess("{\"access_token\":\"service-token\"}", MediaType.APPLICATION_JSON));
     server.expect(requestTo("http://cart/internal/carts/by-subject/alice"))
         .andRespond(withSuccess("""
@@ -74,6 +82,7 @@ class HttpCartLookupTest {
     HttpCartLookup lookup = new HttpCartLookup(
         builder.build(),
         "http://cart/internal/carts/by-subject/{subject}",
+        "http://cart/internal/carts/by-subject/{subject}/items?cartId={cartId}",
         "http://keycloak/token",
         "order-service",
         "secret");
@@ -81,6 +90,29 @@ class HttpCartLookupTest {
     assertThatThrownBy(() -> lookup.findCurrentCartForSubject("alice"))
         .isInstanceOf(ServiceUnavailableException.class)
         .hasMessageContaining("invalid line data");
+    server.verify();
+  }
+
+  @Test
+  void clears_consumed_cart_using_service_token() {
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server.expect(requestTo("http://keycloak/token"))
+        .andExpect(content().string(Matchers.containsString("scope=cart.audience+carts%3Aread+carts%3Awrite")))
+        .andRespond(withSuccess("{\"access_token\":\"service-token\"}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo("http://cart/internal/carts/by-subject/alice/items?cartId=alice-cart"))
+        .andExpect(header("Authorization", "Bearer service-token"))
+        .andRespond(withNoContent());
+    HttpCartLookup lookup = new HttpCartLookup(
+        builder.build(),
+        "http://cart/internal/carts/by-subject/{subject}",
+        "http://cart/internal/carts/by-subject/{subject}/items?cartId={cartId}",
+        "http://keycloak/token",
+        "order-service",
+        "secret");
+
+    lookup.clearCurrentCartForSubject("alice", new CartId("alice-cart"));
+
     server.verify();
   }
 }

@@ -29,7 +29,8 @@ class CartWebErrorHandlingTest {
   private final RecordingCartRepository repository = new RecordingCartRepository();
   private final CartApplicationService service =
       new CartApplicationService(repository, new ScopeAuthorizer(),
-          productId -> Optional.of(Money.usd("10.00")));
+          productId -> Optional.of(Money.usd("10.00")),
+          () -> new CartId("test-cart"));
   private final MockMvc mockMvc = MockMvcBuilders
       .standaloneSetup(new CartController(service))
       .setControllerAdvice(new GlobalExceptionHandler(errorProperties()))

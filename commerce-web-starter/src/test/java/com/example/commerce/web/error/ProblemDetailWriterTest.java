@@ -1,6 +1,7 @@
 package com.example.commerce.web.error;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -65,6 +66,19 @@ class ProblemDetailWriterTest {
     assertThat(body.get("detail").asString()).isEqualTo("missing bearer token");
     assertThat(body.get("errorCode").asString()).isEqualTo("INVALID_TOKEN");
     assertThat(body.get("type").asString()).isEqualTo("https://errors.example.com/catalog/invalid-token");
+  }
+
+  @Test
+  void rejectsMissingOrAboutBlankBaseUrl() {
+    assertThatThrownBy(() -> new ProblemDetailFactory(new CommerceErrorProperties()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("commerce.error.base-url");
+
+    CommerceErrorProperties aboutBlank = new CommerceErrorProperties();
+    aboutBlank.setBaseUrl("about:blank");
+    assertThatThrownBy(() -> new ProblemDetailFactory(aboutBlank))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("non-about");
   }
 
   private static ProblemDetailFactory factory() {

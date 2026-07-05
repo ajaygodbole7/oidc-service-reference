@@ -28,10 +28,9 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * Verifies the {@code orders.version} optimistic lock against real Postgres: a fresh aggregate
- * inserts at version 0, a re-persist bumps the version, an update carrying a STALE version fails the
- * lock, and the recover-forward convergence in {@link PostgresOrderRepository#save(Order)} still
- * works (a re-persist of an unchanged order does NOT spuriously fail). WRITE-only here — the
- * orchestrator runs Testcontainers separately.
+ * inserts at version 0, a loaded re-persist bumps the version, an update carrying a STALE version
+ * fails the lock, and a duplicate fresh insert reloads the winning row without overwriting it.
+ * WRITE-only here — the orchestrator runs Testcontainers separately.
  */
 @Testcontainers
 @SpringBootTest
@@ -56,12 +55,11 @@ class OrderRowVersionTest {
   private JdbcAggregateTemplate aggregateTemplate;
 
   @Test
-  void freshInsertStartsAtVersionZeroAndRepersistBumpsIt() {
-    orderRepository.save(order("ver-order-1", "auth-1"));
+  void freshInsertStartsAtVersionZeroAndLoadedRepersistBumpsIt() {
+    Order saved = orderRepository.save(order("ver-order-1", "auth-1"));
     assertThat(rows.findById("ver-order-1").orElseThrow().version()).isEqualTo(0L);
 
-    // Recover-forward re-persist (same id, unchanged caller) must converge, not fail the lock.
-    orderRepository.save(order("ver-order-1", "auth-1"));
+    orderRepository.save(saved);
     assertThat(rows.findById("ver-order-1").orElseThrow().version()).isEqualTo(1L);
   }
 
@@ -81,15 +79,16 @@ class OrderRowVersionTest {
   }
 
   @Test
-  void concurrentRecoveryInsertConvergesViaSaveWithoutLosingTheRow() {
-    // Simulate the loser of a concurrent reserved-id insert: the row already exists, a second
-    // save must converge onto it (update with the stored version) rather than throw.
+  void duplicateFreshInsertReloadsWinnerWithoutOverwritingTheRow() {
+    // Simulate the loser of a concurrent reserved-id insert: the row already exists, and a second
+    // fresh save must reload it rather than overwrite state it never observed.
     orderRepository.save(order("ver-order-3", "auth-3a"));
-    orderRepository.save(order("ver-order-3", "auth-3a"));
+    Order duplicateResult = orderRepository.save(order("ver-order-3", "auth-3b"));
 
     Order reloaded = orderRepository.findById(new OrderId("ver-order-3")).orElseThrow();
     assertThat(reloaded.paymentAuthorizationId()).isEqualTo("auth-3a");
-    assertThat(rows.findById("ver-order-3").orElseThrow().version()).isEqualTo(1L);
+    assertThat(duplicateResult.paymentAuthorizationId()).isEqualTo("auth-3a");
+    assertThat(rows.findById("ver-order-3").orElseThrow().version()).isEqualTo(0L);
   }
 
   private static Order order(String id, String authId) {

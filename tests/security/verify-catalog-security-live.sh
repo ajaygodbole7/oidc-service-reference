@@ -14,6 +14,25 @@ warn_low_disk 3
 
 pass() { printf 'PASS %s - %s\n' "$1" "$2"; }
 fail_check() { printf 'FAIL %s - %s\n' "$1" "$2" >&2; exit 1; }
+requested="${*:-all}"
+known_cases="SEC-CATALOG-ANONYMOUS-READ-ONLY"
+
+should_run() {
+  case " $requested " in
+    *" all "*) return 0 ;;
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+if [ "$requested" != "all" ]; then
+  for requested_case in "$@"; do
+    case " $known_cases " in
+      *" $requested_case "*) ;;
+      *) fail_check HARNESS-CATALOG-SECURITY-LIVE "unknown SEC case: $requested_case" ;;
+    esac
+  done
+fi
 
 wait_service_healthy() {
   service="$1"
@@ -72,6 +91,8 @@ wait_responding "APISIX" "http://127.0.0.1:9080/auth/me" 120
 # missing catalog:write), and merchant write allowed (catalog:write scope). One grep covers
 # all three cases.
 clear_test_products
-run_case SEC-CATALOG-ANONYMOUS-READ-ONLY
+if should_run SEC-CATALOG-ANONYMOUS-READ-ONLY; then
+  run_case SEC-CATALOG-ANONYMOUS-READ-ONLY
+fi
 
 success "catalog live security harness completed"

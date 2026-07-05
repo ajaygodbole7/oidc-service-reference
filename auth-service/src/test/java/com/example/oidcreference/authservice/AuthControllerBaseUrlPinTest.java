@@ -79,6 +79,23 @@ class AuthControllerBaseUrlPinTest {
         .contains("redirect_uri=https://app.example.com/auth/callback/idp");
   }
 
+  @Test
+  void cookieSecureAttributeFollowsPinnedHttpsBaseUrl_notForwardedProto() throws Exception {
+    // base-url is https, but a hop forges X-Forwarded-Proto: http. The Secure attribute (and the
+    // __Host-sid vs bare-sid decision it drives) must follow the pinned origin, not the spoofable
+    // header — otherwise the session cookie is downgraded to non-Secure and HTTPS clients loop on
+    // login. Before the pin was honored here, isSecureRequest returned false for XFP: http.
+    MvcResult result = mockMvc.perform(get("/auth/login")
+            .param("return_to", "/")
+            .header("X-Forwarded-Proto", "http"))
+        .andExpect(status().isFound())
+        .andReturn();
+
+    assertThat(result.getResponse().getHeader(HttpHeaders.SET_COOKIE))
+        .as("cookie Secure attribute must derive from the pinned https base-url, not XFP: http")
+        .contains("Secure");
+  }
+
   @TestConfiguration
   static class TestBeans {
     @Bean

@@ -61,15 +61,6 @@ routes:
     plugins:
       bff-session: *bff-session-api
 
-  # >>> test-only routes
-  - id: api-test-cart-harness
-    uri: /api/_test/cart/*
-    methods: [GET, POST, PUT, PATCH, DELETE]
-    upstream_id: cart-service
-    plugins:
-      bff-session: *bff-session-api
-  # <<< test-only routes
-
   # Catalog: GET list/detail are auth-optional (anonymous browsing) — NO bff-session,
   # so no session is required and catalog-service sees no bearer (treats caller as
   # anonymous). Writes go through the full bff-session ladder like cart.
@@ -89,7 +80,7 @@ routes:
       bff-session: *bff-session-api
   - id: api-catalog-update
     uri: /api/catalog/products/*
-    methods: [PATCH]
+    methods: [PUT]
     upstream_id: catalog-service
     plugins:
       bff-session: *bff-session-api
@@ -104,8 +95,10 @@ routes:
     plugins:
       bff-session: *bff-session-api
   - id: api-order-cancel
-    uri: /api/orders/*/cancel
+    uri: /api/orders/*
     methods: [POST]
+    vars:
+      - ["uri", "~~", "^/api/orders/[^/]+/cancel$"]
     upstream_id: order-service
     plugins:
       bff-session: *bff-session-api
@@ -124,7 +117,7 @@ routes:
 
   - id: auth-login
     uri: /auth/login
-    methods: [GET]
+    methods: [GET, HEAD]
     upstream_id: auth-service
     plugins:
       limit-req:
@@ -136,7 +129,19 @@ routes:
 
   - id: auth-callback
     uri: /auth/callback/idp
-    methods: [GET]
+    methods: [GET, HEAD]
+    upstream_id: auth-service
+    plugins:
+      limit-req:
+        rate: 5
+        burst: 10
+        rejected_code: 429
+        key_type: var
+        key: remote_addr
+
+  - id: auth-step-up
+    uri: /auth/step-up
+    methods: [GET, HEAD]
     upstream_id: auth-service
     plugins:
       limit-req:

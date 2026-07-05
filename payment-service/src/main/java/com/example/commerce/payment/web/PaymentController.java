@@ -29,7 +29,8 @@ class PaymentController {
     AuthorizePaymentCommand command = new AuthorizePaymentCommand(
         new OrderId(request.orderId()),
         request.userSub(),
-        new Money(request.amount(), request.currency()));
+        new Money(request.amount(), request.currency()),
+        request.paymentMethodId());
     return PaymentResponse.from(service.authorize(principal, idempotencyKey, command));
   }
 }

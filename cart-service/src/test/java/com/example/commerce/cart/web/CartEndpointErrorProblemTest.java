@@ -116,7 +116,8 @@ class CartEndpointErrorProblemTest {
     // Price is server-derived from the catalog; a product the catalog does not carry fails closed
     // (422) rather than being added at a caller-chosen or zero price.
     CartApplicationService service = new CartApplicationService(
-        new EmptyCartRepository(), new ScopeAuthorizer(), productId -> Optional.empty());
+        new EmptyCartRepository(), new ScopeAuthorizer(), productId -> Optional.empty(),
+        () -> new CartId("test-cart"));
     MockMvc mockMvc = MockMvcBuilders
         .standaloneSetup(new CartController(service))
         .setControllerAdvice(new GlobalExceptionHandler(errorProperties()))
@@ -143,7 +144,8 @@ class CartEndpointErrorProblemTest {
 
   private static MockMvc mockMvc(CartRepository repository) {
     CartApplicationService service = new CartApplicationService(
-        repository, new ScopeAuthorizer(), productId -> Optional.of(Money.usd("10.00")));
+        repository, new ScopeAuthorizer(), productId -> Optional.of(Money.usd("10.00")),
+        () -> new CartId("test-cart"));
     return MockMvcBuilders
         .standaloneSetup(new CartController(service))
         .setControllerAdvice(new GlobalExceptionHandler(errorProperties()))

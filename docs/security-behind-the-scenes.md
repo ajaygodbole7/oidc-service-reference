@@ -76,3 +76,11 @@ be probed by comparing status codes. A token rejected inside the auth filter, be
 a `401` with a fixed `invalid token` detail and the same `type`, `errorCode`, and `traceId`. The
 contract a client sees is identical whether the failure is raised in a controller or short-circuited
 in a filter, and in neither case does it carry token material or an authorization trace.
+
+On the *allow* path the application service still builds a `DecisionTrace` (scope present, owner
+matched), but that trace is **verification-time evidence, not a runtime emission**: the service unit
+tests read it off the `*Result` to prove the gate ran with the right reason and bounded evidence,
+while at runtime only *denials* surface (server-side at WARN). This is deliberate — an allowed
+request should not add a per-request authorization log line — so a successful decision is observed
+through the tests and the live SEC harness, not the production logs. Surfacing allow-path traces at
+runtime (a short-TTL, `X-Trace-Id`-keyed sink) is documented hardening, not a reference default.

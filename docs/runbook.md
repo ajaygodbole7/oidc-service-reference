@@ -84,7 +84,7 @@ Then run frontend checks:
 sh scripts/verify-frontend.sh
 ```
 
-Then run live backend security acceptance:
+Then run live security acceptance, including the browser token-boundary proof:
 
 ```sh
 sh scripts/verify-live-all.sh
@@ -267,4 +267,3 @@ Before ending a work session:
 3. Update `PROGRESS.md` with changed files, verifier status, blockers, and exact next action.
 4. Stop the stack with `sh scripts/down.sh` when no one is actively using it.
 5. Commit accepted slices locally. Push only when the human asks.
-

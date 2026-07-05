@@ -22,7 +22,7 @@ record CartResponse(
         total.currency(),
         cart.items().stream().map(Item::from).toList(),
         cents(total),
-        // TODO: Calculate tax in the checkout/order slice; cart subtotal is the current total.
+        // Cart owns item subtotal only; checkout/order owns tax/shipping in a real commerce flow.
         0,
         cents(total));
   }
@@ -40,7 +40,7 @@ record CartResponse(
       return new Item(
           productId,
           productId,
-          // TODO: Replace this id echo with the catalog product name when catalog-service is wired.
+          // Cart stores product ids/prices; the SPA joins display names from the catalog query.
           productId,
           item.quantity().value(),
           cents(item.unitPrice()),

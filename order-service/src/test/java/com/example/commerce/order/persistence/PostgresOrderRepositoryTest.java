@@ -12,6 +12,7 @@ import com.example.commerce.order.domain.OrderLine;
 import com.example.commerce.order.domain.OrderRepository;
 import com.example.commerce.order.domain.OrderStatus;
 import com.example.commerce.order.domain.ProductId;
+import com.example.commerce.order.service.CartSnapshot;
 import com.example.commerce.order.service.IdempotencyRepository;
 import java.time.Instant;
 import java.util.List;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -65,6 +67,18 @@ class PostgresOrderRepositoryTest {
   }
 
   @Test
+  void staleConfirmedOrderCannotResurrectCancelledOrder() {
+    Order stale = orderRepository.findById(new OrderId("alice-order")).orElseThrow();
+    Order current = orderRepository.findById(new OrderId("alice-order")).orElseThrow();
+
+    current.cancel();
+    orderRepository.save(current);
+
+    assertThatThrownBy(() -> orderRepository.save(stale))
+        .isInstanceOf(OptimisticLockingFailureException.class);
+  }
+
+  @Test
   void savesOrderAggregateWithLines() {
     Order order = Order.confirmed(
         new OrderId("order-1"),
@@ -92,13 +106,21 @@ class PostgresOrderRepositoryTest {
   void claimsIdempotencyOnceThenLinksToOrder() {
     IdempotencyKey key = new IdempotencyKey("idem-1");
 
-    assertThat(idempotencyRepository.claim("alice", key, "fingerprint-1", new OrderId("order-idem-1"))).isTrue();
-    assertThat(idempotencyRepository.claim("alice", key, "fingerprint-1", new OrderId("order-idem-1"))).isFalse();
-    assertThat(idempotencyRepository.claim("bob", key, "fingerprint-1", new OrderId("bob-order-idem-1"))).isTrue();
+    CartSnapshot snapshot = snapshot();
+
+    assertThat(idempotencyRepository.claim(
+        "alice", key, "fingerprint-1", new OrderId("order-idem-1"), snapshot)).isTrue();
+    assertThat(idempotencyRepository.claim(
+        "alice", key, "fingerprint-1", new OrderId("order-idem-1"), snapshot)).isFalse();
+    assertThat(idempotencyRepository.claim(
+        "bob", key, "fingerprint-1", new OrderId("bob-order-idem-1"), snapshot)).isTrue();
     assertThat(idempotencyRepository.find("alice", key)).get()
         .satisfies(record -> {
           assertThat(record.requestFingerprint()).isEqualTo("fingerprint-1");
           assertThat(record.orderId()).isEqualTo(new OrderId("order-idem-1"));
+          assertThat(record.cartSnapshot().id()).isEqualTo(new CartId("alice-cart"));
+          assertThat(record.cartSnapshot().lines()).singleElement()
+              .satisfies(line -> assertThat(line.productId()).isEqualTo(new ProductId("starter-mug")));
         });
 
     Order order = Order.confirmed(
@@ -121,7 +143,8 @@ class PostgresOrderRepositoryTest {
   void linkingADifferentOrderThanWasReservedThrows() {
     IdempotencyKey key = new IdempotencyKey("idem-mismatch");
     // The claim reserves order-reserved; the unique (subject, key) row records that id.
-    assertThat(idempotencyRepository.claim("alice", key, "fingerprint-mismatch", new OrderId("order-reserved")))
+    assertThat(idempotencyRepository.claim(
+        "alice", key, "fingerprint-mismatch", new OrderId("order-reserved"), snapshot()))
         .isTrue();
 
     // Linking a DIFFERENT order id than the one reserved must fail closed rather than silently
@@ -133,5 +156,10 @@ class PostgresOrderRepositoryTest {
     assertThat(idempotencyRepository.find("alice", key)).get()
         .extracting(record -> record.orderId().value())
         .isEqualTo("order-reserved");
+  }
+
+  private static CartSnapshot snapshot() {
+    return new CartSnapshot(new CartId("alice-cart"), List.of(
+        new OrderLine(new ProductId("starter-mug"), 1, Money.usd("12.50"))));
   }
 }

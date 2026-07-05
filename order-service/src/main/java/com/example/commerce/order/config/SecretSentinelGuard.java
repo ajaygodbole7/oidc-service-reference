@@ -9,9 +9,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Boot-time fail-closed guard against shipping a committed dev secret to a non-local profile.
- * order-service seeds dev defaults for its datasource password and the inter-service client secret
- * used to call payment-service; each default carries the marker {@value SecretSentinel#MARKER}
- * (shared via {@link SecretSentinel}). Order-service guards exactly these two secrets.
+ * order-service seeds dev defaults for its datasource password and the inter-service client secrets
+ * used to call cart-service and payment-service; each default carries the marker
+ * {@value SecretSentinel#MARKER} (shared via {@link SecretSentinel}).
  *
  * <p>The guard fails closed: any secret still holding the sentinel aborts boot under
  * <em>any</em> profile that is not an explicit local-dev profile (local/dev/test) — including
@@ -35,11 +35,13 @@ class SecretSentinelGuard {
   void validateOnStartup() {
     String datasourcePassword = env.getProperty("spring.datasource.password");
     String paymentClientSecret = env.getProperty("order.payment.client-secret");
+    String cartClientSecret = env.getProperty("order.cart.client-secret");
 
     boolean datasourceIsSentinel = SecretSentinel.containsSentinel(datasourcePassword);
     boolean paymentClientSecretIsSentinel = SecretSentinel.containsSentinel(paymentClientSecret);
+    boolean cartClientSecretIsSentinel = SecretSentinel.containsSentinel(cartClientSecret);
 
-    if (!datasourceIsSentinel && !paymentClientSecretIsSentinel) {
+    if (!datasourceIsSentinel && !paymentClientSecretIsSentinel && !cartClientSecretIsSentinel) {
       return;
     }
 
@@ -49,7 +51,8 @@ class SecretSentinelGuard {
       // SpringApplication.run() exits non-zero.
       throw new IllegalStateException(
           "Refusing to run with default dev secrets outside a local profile. Set "
-              + "ORDER_DATASOURCE_PASSWORD and ORDER_PAYMENT_CLIENT_SECRET explicitly.");
+              + "ORDER_DATASOURCE_PASSWORD, ORDER_CART_CLIENT_SECRET, and "
+              + "ORDER_PAYMENT_CLIENT_SECRET explicitly.");
     }
 
     if (datasourceIsSentinel) {
@@ -57,6 +60,9 @@ class SecretSentinelGuard {
     }
     if (paymentClientSecretIsSentinel) {
       log.warn("ORDER_PAYMENT_CLIENT_SECRET is the local-dev sentinel — replace before any non-local deploy.");
+    }
+    if (cartClientSecretIsSentinel) {
+      log.warn("ORDER_CART_CLIENT_SECRET is the local-dev sentinel — replace before any non-local deploy.");
     }
   }
 }

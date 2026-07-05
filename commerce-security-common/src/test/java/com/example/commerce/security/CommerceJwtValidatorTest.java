@@ -57,6 +57,14 @@ class CommerceJwtValidatorTest {
   }
 
   @Test
+  void duplicate_scopes_are_deduplicated_instead_of_throwing() throws Exception {
+    String token = sign(signingKey, JOSEObjectType.JWT,
+        base().claim("scope", "cart:read cart:read cart:write").build());
+    CommercePrincipal principal = validator.validate(token);
+    assertThat(principal.scopes()).containsExactlyInAnyOrder("cart:read", "cart:write");
+  }
+
+  @Test
   void accepts_rfc9068_at_jwt_type() throws Exception {
     String token = sign(signingKey, new JOSEObjectType("at+JWT"), base().build());
     assertThat(validator.validate(token).subject()).isEqualTo("alice");

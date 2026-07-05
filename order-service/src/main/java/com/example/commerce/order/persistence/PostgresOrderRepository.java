@@ -14,27 +14,36 @@ import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.jdbc.core.JdbcAggregateTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Postgres-backed {@link OrderRepository}. The order aggregate root owns its line collection.
  *
- * <p>The domain {@link Order} deliberately does NOT carry a version (it is a persistence concern), so
- * {@link #save(Order)} decides INSERT vs UPDATE and, on UPDATE, reloads the stored version first and
- * writes onto it. This is a reload-converge save, not an optimistic-conflict guard: because the
- * version is re-read at write time, a re-persist always converges onto the current row. That is the
- * correct shape for the recover-forward path here — checkout writes the order once and the only
- * mutation, cancel, is idempotent — so there is no separate caller-mutation path that needs to fail
- * the lock. The {@code orders.version} column is still bumped on each UPDATE and is available should a
- * future concurrent-mutation path need to thread a caller-observed version through the domain.
+ * <p>The domain {@link Order} carries the observed row version after load/save, so updates assert the
+ * caller-observed version. That keeps checkout's insert/replay path idempotent while preventing a
+ * stale confirmed aggregate from overwriting a later cancellation.
  */
 public final class PostgresOrderRepository implements OrderRepository {
 
   private final OrderRowRepository rows;
   private final JdbcAggregateTemplate aggregateTemplate;
+  private final TransactionTemplate insertInSavepoint;
 
-  public PostgresOrderRepository(OrderRowRepository rows, JdbcAggregateTemplate aggregateTemplate) {
+  public PostgresOrderRepository(
+      OrderRowRepository rows,
+      JdbcAggregateTemplate aggregateTemplate,
+      PlatformTransactionManager transactionManager) {
     this.rows = rows;
     this.aggregateTemplate = aggregateTemplate;
+    // NESTED = a JDBC savepoint inside the caller's transaction. save() runs within
+    // OrderCheckoutPersistence's @Transactional, so on the concurrent-insert path a duplicate-key
+    // INSERT would otherwise poison the whole transaction and the reload-converge SELECT below would
+    // fail with Postgres 25P02 ("current transaction is aborted"). A savepoint rolls back only the
+    // failed insert, leaving the outer transaction usable for the reload of the winning row.
+    this.insertInSavepoint = new TransactionTemplate(transactionManager);
+    this.insertInSavepoint.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
   }
 
   @Override
@@ -51,27 +60,22 @@ public final class PostgresOrderRepository implements OrderRepository {
 
   @Override
   public Order save(Order order) {
-    Optional<OrderRow> existing = rows.findById(order.id().value());
-    if (existing.isPresent()) {
-      // Re-persist: carry the stored version so the optimistic UPDATE asserts-and-bumps it.
-      updateWithStoredVersion(order, existing.get().version());
-    } else {
+    if (order.version() == null) {
       try {
-        aggregateTemplate.insert(toRow(order, null));
+        insertInSavepoint.executeWithoutResult(status -> aggregateTemplate.insert(toRow(order, null)));
       } catch (DuplicateKeyException concurrentInsert) {
-        // A concurrent recovery for the same reserved order id won the insert; reload its version
-        // and converge onto it rather than blindly re-inserting.
-        Long version = rows.findById(order.id().value())
-            .map(OrderRow::version)
+        // A concurrent recovery for the same reserved order id won the insert. Reload the winner
+        // instead of overwriting it with caller state that did not observe its version.
+        return rows.findById(order.id().value())
+            .map(PostgresOrderRepository::toDomain)
             .orElseThrow(() -> concurrentInsert);
-        updateWithStoredVersion(order, version);
       }
+    } else {
+      aggregateTemplate.update(toRow(order, order.version()));
     }
-    return order.copy();
-  }
-
-  private void updateWithStoredVersion(Order order, @Nullable Long storedVersion) {
-    aggregateTemplate.update(toRow(order, storedVersion));
+    return rows.findById(order.id().value())
+        .map(PostgresOrderRepository::toDomain)
+        .orElseThrow(() -> new IllegalStateException("saved order disappeared: " + order.id().value()));
   }
 
   private static OrderRow toRow(Order order, @Nullable Long version) {
@@ -102,7 +106,7 @@ public final class PostgresOrderRepository implements OrderRepository {
             line.quantity(),
             new Money(line.unitPriceAmount(), line.unitPriceCurrency())))
         .collect(Collectors.toList());
-    return new Order(
+    return Order.rehydrated(
         new OrderId(row.id()),
         row.ownerSub(),
         new CartId(row.sourceCartId()),
@@ -110,6 +114,7 @@ public final class PostgresOrderRepository implements OrderRepository {
         new Money(row.totalAmount(), row.totalCurrency()),
         row.paymentAuthorizationId(),
         row.createdAt(),
-        OrderStatus.valueOf(row.status()));
+        OrderStatus.valueOf(row.status()),
+        row.version());
   }
 }

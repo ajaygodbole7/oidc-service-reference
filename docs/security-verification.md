@@ -10,7 +10,7 @@ stable id and bounded output; no tokens or secrets are printed. This document is
 | `scripts/verify-all.sh` | Static: version pins, per-service unit and contract tests, architecture boundaries, draft security cases, and (when a stack is running) service health and the per-service Postgres databases. | none |
 | `scripts/verify-architecture.sh` | Layering invariants by source inspection (also run inside `verify-all`). | none |
 | `scripts/verify-frontend.sh` | Frontend lint, type-check, unit tests, build, and Playwright end-to-end. | live (e2e) |
-| `scripts/verify-live-all.sh` | The live backend `SEC-*` cases for cart, catalog, and order/payment, in one stack bring-up. | live |
+| `scripts/verify-live-all.sh` | The live `SEC-*` cases for the browser token boundary, cart, catalog, and order/payment, in one stack bring-up. | live |
 
 A complete pass runs all three layers: `verify-all.sh` (static gates), `verify-frontend.sh`
 (frontend checks and browser e2e), and `verify-live-all.sh` (live backend security). The live
@@ -23,11 +23,11 @@ Each live security case has a stable id, a purpose, the command to run it, the e
 and a remediation hint. The catalogs are checked in under `tests/security/`:
 `cart-security-cases.tsv`, `catalog-security-cases.tsv`, `order-payment-security-cases.tsv`.
 
-The backend live battery covers cart, catalog, and order/payment cases across
-`cart-security-cases.tsv`, `catalog-security-cases.tsv`, and `order-payment-security-cases.tsv`.
-`SEC-NO-BROWSER-TOKENS` is not in this battery; it is the frontend Playwright case run by
-`scripts/e2e-auth.sh` (under `verify-frontend.sh`), which asserts the token boundary end to end
-through the browser.
+The live battery covers the browser token-boundary proof plus cart, catalog, and order/payment
+cases across `cart-security-cases.tsv`, `catalog-security-cases.tsv`, and
+`order-payment-security-cases.tsv`. `SEC-NO-BROWSER-TOKENS` is driven by `scripts/e2e-auth.sh`;
+`scripts/verify-live-all.sh` invokes it with the already-running stack so the documented live
+acceptance includes the headline browser-token invariant.
 
 Catalog writes are gated by the `catalog:write` capability at gate 3, conferred by the merchant
 group. Cart and order authorize intrinsic ownership as data, so their proof is owner-isolation (a

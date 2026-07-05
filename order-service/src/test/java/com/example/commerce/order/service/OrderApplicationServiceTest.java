@@ -57,8 +57,9 @@ class OrderApplicationServiceTest {
     RecordingIdempotencyRepository idempotencyRepository = new RecordingIdempotencyRepository();
     RecordingPaymentClient paymentClient = new RecordingPaymentClient(idempotencyRepository);
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of());
+    RecordingCartLookup cartLookup = cartLookup();
     OrderApplicationService service = service(
-        orderRepository, cartLookup(), idempotencyRepository, paymentClient);
+        orderRepository, cartLookup, idempotencyRepository, paymentClient);
 
     OrderResult result = service.checkout(
         principal("alice", "orders:write"),
@@ -73,6 +74,7 @@ class OrderApplicationServiceTest {
         .extracting(PaymentAuthorizationCommand::cartId)
         .containsExactly(new CartId("alice-cart"));
     assertThat(paymentClient.idempotencyWasClaimedBeforePayment()).isTrue();
+    assertThat(cartLookup.clears()).containsExactly("alice:alice-cart");
   }
 
   @Test
@@ -134,9 +136,10 @@ class OrderApplicationServiceTest {
   @Test
   void idempotent_replay_returns_same_order_without_double_authorizing_payment() {
     RecordingPaymentClient paymentClient = new RecordingPaymentClient();
+    RecordingCartLookup cartLookup = cartLookup();
     OrderApplicationService service = service(
         new RecordingOrderRepository(List.of()),
-        cartLookup(),
+        cartLookup,
         paymentClient);
     CommercePrincipal principal = principal("alice", "orders:write");
     IdempotencyKey key = new IdempotencyKey("key-1");
@@ -146,19 +149,74 @@ class OrderApplicationServiceTest {
 
     assertThat(replay.order().id()).isEqualTo(first.order().id());
     assertThat(paymentClient.commands()).hasSize(1);
+    assertThat(cartLookup.clears()).containsExactly("alice:alice-cart", "alice:alice-cart");
+  }
+
+  @Test
+  void idempotent_replay_returns_existing_order_without_requiring_consumed_cart_snapshot() {
+    RecordingIdempotencyRepository idempotencyRepository = new RecordingIdempotencyRepository();
+    IdempotencyKey key = new IdempotencyKey("key-1");
+    Order existingOrder = aliceOrderWithId("reserved-order");
+    String fingerprint = checkoutCommand().requestFingerprint(
+        new CartSnapshot(existingOrder.sourceCartId(), existingOrder.lines()));
+    idempotencyRepository.claim(
+        "alice", key, fingerprint, existingOrder.id(), new CartSnapshot(existingOrder.sourceCartId(), existingOrder.lines()));
+    idempotencyRepository.linkOrder("alice", key, existingOrder.id());
+    RecordingCartLookup cartLookup = new RecordingCartLookup(Map.of());
+    OrderApplicationService service = service(
+        new RecordingOrderRepository(List.of(existingOrder)),
+        cartLookup,
+        idempotencyRepository,
+        new RecordingPaymentClient());
+
+    OrderResult replay = service.checkout(principal("alice", "orders:write"), checkoutCommand(), key);
+
+    assertThat(replay.order().id()).isEqualTo(existingOrder.id());
+    assertThat(cartLookup.requests()).isEmpty();
+    assertThat(cartLookup.clears()).containsExactly("alice:alice-cart");
+  }
+
+  @Test
+  void lost_idempotency_claim_replays_existing_order_and_clears_cart() {
+    CheckoutCommand command = checkoutCommand();
+    IdempotencyKey key = new IdempotencyKey("key-1");
+    RecordingCartLookup cartLookup = cartLookup();
+    CartSnapshot cart = cartLookup.findCurrentCartForSubject("alice").orElseThrow();
+    Order existingOrder = Order.confirmed(
+        new OrderId("reserved-order"),
+        "alice",
+        cart.id(),
+        cart.lines(),
+        cart.total(),
+        "auth-reserved-order",
+        NOW);
+    IdempotencyRecord existingRecord = new IdempotencyRecord(
+        "alice", key, command.requestFingerprint(cart), existingOrder.id(), cart);
+    RecordingPaymentClient paymentClient = new RecordingPaymentClient();
+    OrderApplicationService service = service(
+        new RecordingOrderRepository(List.of(existingOrder)),
+        cartLookup,
+        new ClaimLostAfterCartIdempotencyRepository(existingRecord),
+        paymentClient);
+
+    OrderResult replay = service.checkout(principal("alice", "orders:write"), command, key);
+
+    assertThat(replay.order().id()).isEqualTo(existingOrder.id());
+    assertThat(paymentClient.commands()).isEmpty();
+    assertThat(cartLookup.clears()).containsExactly("alice:alice-cart");
   }
 
   @Test
   void idempotent_replay_recovers_missing_order_with_reserved_order_id() {
-    RecordingCartLookup cartLookup = cartLookup();
     RecordingIdempotencyRepository idempotencyRepository = new RecordingIdempotencyRepository();
     RecordingPaymentClient paymentClient = new RecordingPaymentClient();
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of());
     CheckoutCommand command = checkoutCommand();
     IdempotencyKey key = new IdempotencyKey("key-1");
     OrderId reservedOrderId = new OrderId("reserved-order");
-    CartSnapshot cart = cartLookup.findCurrentCartForSubject("alice").orElseThrow();
-    idempotencyRepository.claim("alice", key, command.requestFingerprint(cart), reservedOrderId);
+    CartSnapshot cart = cartLookup().findCurrentCartForSubject("alice").orElseThrow();
+    idempotencyRepository.claim("alice", key, command.requestFingerprint(cart), reservedOrderId, cart);
+    RecordingCartLookup cartLookup = new RecordingCartLookup(Map.of());
     OrderApplicationService service = service(
         orderRepository,
         cartLookup,
@@ -172,6 +230,7 @@ class OrderApplicationServiceTest {
     assertThat(paymentClient.commands())
         .extracting(PaymentAuthorizationCommand::orderId)
         .containsExactly(reservedOrderId);
+    assertThat(cartLookup.requests()).isEmpty();
   }
 
   @Test
@@ -386,6 +445,7 @@ class OrderApplicationServiceTest {
 
     private final Map<String, CartSnapshot> cartsBySubject;
     private final List<String> requests = new ArrayList<>();
+    private final List<String> clears = new ArrayList<>();
 
     private RecordingCartLookup(Map<String, CartSnapshot> cartsBySubject) {
       this.cartsBySubject = Map.copyOf(cartsBySubject);
@@ -397,8 +457,17 @@ class OrderApplicationServiceTest {
       return Optional.ofNullable(cartsBySubject.get(subject));
     }
 
+    @Override
+    public void clearCurrentCartForSubject(String subject, CartId cartId) {
+      clears.add(subject + ":" + cartId.value());
+    }
+
     List<String> requests() {
       return List.copyOf(requests);
+    }
+
+    List<String> clears() {
+      return List.copyOf(clears);
     }
   }
 
@@ -414,13 +483,18 @@ class OrderApplicationServiceTest {
     }
 
     @Override
-    public boolean claim(String subject, IdempotencyKey key, String requestFingerprint, OrderId reservedOrderId) {
+    public boolean claim(
+        String subject,
+        IdempotencyKey key,
+        String requestFingerprint,
+        OrderId reservedOrderId,
+        CartSnapshot cartSnapshot) {
       String mapKey = subject + ":" + key.value();
       if (records.containsKey(mapKey)) {
         return false;
       }
       claimCount++;
-      records.put(mapKey, new IdempotencyRecord(subject, key, requestFingerprint, reservedOrderId));
+      records.put(mapKey, new IdempotencyRecord(subject, key, requestFingerprint, reservedOrderId, cartSnapshot));
       return true;
     }
 
@@ -435,7 +509,8 @@ class OrderApplicationServiceTest {
       if (!existing.orderId().equals(orderId)) {
         throw new IllegalStateException("idempotency record linked to a different order");
       }
-      records.put(mapKey, new IdempotencyRecord(subject, key, existing.requestFingerprint(), orderId));
+      records.put(mapKey, new IdempotencyRecord(
+          subject, key, existing.requestFingerprint(), orderId, existing.cartSnapshot()));
     }
 
     int claimCount() {
@@ -455,13 +530,52 @@ class OrderApplicationServiceTest {
     }
 
     @Override
-    public boolean claim(String subject, IdempotencyKey key, String requestFingerprint, OrderId reservedOrderId) {
+    public boolean claim(
+        String subject,
+        IdempotencyKey key,
+        String requestFingerprint,
+        OrderId reservedOrderId,
+        CartSnapshot cartSnapshot) {
       throw new IllegalStateException("idempotency unavailable");
     }
 
     @Override
     public void linkOrder(String subject, IdempotencyKey key, OrderId orderId) {
       throw new IllegalStateException("idempotency unavailable");
+    }
+  }
+
+  private static final class ClaimLostAfterCartIdempotencyRepository implements IdempotencyRepository {
+
+    private final IdempotencyRecord existingRecord;
+    private boolean firstFind = true;
+
+    private ClaimLostAfterCartIdempotencyRepository(IdempotencyRecord existingRecord) {
+      this.existingRecord = existingRecord;
+    }
+
+    @Override
+    public Optional<IdempotencyRecord> find(String subject, IdempotencyKey key) {
+      if (firstFind) {
+        firstFind = false;
+        return Optional.empty();
+      }
+      return Optional.of(existingRecord);
+    }
+
+    @Override
+    public boolean claim(
+        String subject,
+        IdempotencyKey key,
+        String requestFingerprint,
+        OrderId reservedOrderId,
+        CartSnapshot cartSnapshot) {
+      return false;
+    }
+
+    @Override
+    public void linkOrder(String subject, IdempotencyKey key, OrderId orderId) {
+      throw new AssertionError("replay path must not relink an already linked order");
     }
   }
 

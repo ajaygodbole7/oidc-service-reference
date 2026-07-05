@@ -38,6 +38,7 @@ order:
     roles-claim-path: ${ORDER_OIDC_ROLES_CLAIM_PATH:realm_access.roles}
   cart:
     snapshot-uri: ${ORDER_CART_SNAPSHOT_URI:http://cart-service:8083/internal/carts/by-subject/{subject}}
+    clear-uri: ${ORDER_CART_CLEAR_URI:http://cart-service:8083/internal/carts/by-subject/{subject}/items?cartId={cartId}}
     token-uri: ${ORDER_CART_TOKEN_URI:http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/token}
     client-id: ${ORDER_CART_CLIENT_ID:order-service}
     client-secret: ${ORDER_CART_CLIENT_SECRET:LOCAL_DEV_SERVICE_CLIENT_SECRET__CHANGE_BEFORE_DEPLOY}

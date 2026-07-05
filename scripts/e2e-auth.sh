@@ -11,7 +11,11 @@ require_cmd docker "Start Docker Desktop or Colima."
 info "SEC-NO-BROWSER-TOKENS live e2e"
 info "evidence is bounded: check ID and pass/fail only; no tokens, cookies, or secrets are printed"
 
-sh scripts/up.sh
+if [ "${E2E_AUTH_SKIP_UP:-0}" = "1" ]; then
+  info "using already-running stack (E2E_AUTH_SKIP_UP=1)"
+else
+  sh scripts/up.sh
+fi
 
 (
   cd "$root/frontend"

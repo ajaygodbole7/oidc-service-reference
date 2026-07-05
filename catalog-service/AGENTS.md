@@ -43,7 +43,5 @@ orchestrator-owned until the catalog slice is integrated through APISIX.
 
 ## Gotchas
 
-- Root `PLAN.md` lists `services/catalog-service`, but the current working repo places
-  service modules at the root beside `cart-service`.
 - Trace evidence is bounded: product ids, store ids, subjects, scopes, and token
   fingerprints only.

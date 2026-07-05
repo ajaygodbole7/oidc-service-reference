@@ -22,17 +22,6 @@ apisix:
   # so no extra path is needed — leaving an entry here that doesn't
   # resolve apisix.plugins.* would silently mask future load failures.
   extra_lua_path: "/usr/local/apisix/?.lua"
-  # Shared dict for the Client-Credentials token cache. Sized small —
-  # we cache at most one token per worker plus a worker-local lock entry.
-  proxy_cache:
-    cache_ttl: 10s
-    zones:
-      - name: disk_cache_one
-        memory_size: 1m
-        disk_size: 1m
-        disk_path: /tmp/apisix-cache
-        cache_levels: "1:2"
-
 nginx_config:
   # warn — not info. APISIX info-level logs dump the full route plugin
   # config (including gateway_client_secret, cookie_signing_key) and

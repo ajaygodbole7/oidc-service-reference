@@ -46,6 +46,7 @@ class HttpPaymentClientTest {
         .andExpect(method(HttpMethod.POST))
         .andExpect(content().string(Matchers.containsString("grant_type=client_credentials")))
         .andExpect(content().string(Matchers.containsString("client_id=order-service")))
+        .andExpect(content().string(Matchers.containsString("scope=payment.audience+payments%3Aauthorize")))
         .andRespond(withSuccess(
             "{\"access_token\":\"s2s-token\",\"token_type\":\"Bearer\"}", MediaType.APPLICATION_JSON));
     server.expect(requestTo(AUTHORIZE_URI))
@@ -56,6 +57,7 @@ class HttpPaymentClientTest {
         .andExpect(jsonPath("$.userSub").value("alice"))
         .andExpect(jsonPath("$.amount").value(12.50))
         .andExpect(jsonPath("$.currency").value("USD"))
+        .andExpect(jsonPath("$.paymentMethodId").value("pm-card-1"))
         .andRespond(withSuccess(
             "{\"paymentId\":\"pay-1\",\"orderId\":\"order-1\",\"status\":\"AUTHORIZED\","
                 + "\"currency\":\"USD\",\"amountCents\":1250}",

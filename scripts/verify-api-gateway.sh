@@ -26,19 +26,20 @@ fi
 grep -F -q "/internal/resolve" "$plugin_lua" \
   || fail "$plugin_lua missing the /internal/resolve back-channel call"
 
-grep -F -q "# >>> test-only routes" "$apisix_yaml" \
-  || fail "$apisix_yaml missing test-only route marker"
-grep -F -q "/api/_test/cart/*" "$apisix_yaml" \
-  || fail "$apisix_yaml missing local/test-only protected cart harness route"
-grep -A8 -F "uri: /api/_test/cart/*" "$apisix_yaml" | grep -F -q "bff-session:" \
-  || fail "$apisix_yaml cart harness route must use bff-session"
+if grep -F -q "/api/_test/cart/*" "$apisix_yaml"; then
+  fail "$apisix_yaml must not pin a dead cart test route"
+fi
+grep -A4 -F "id: api-catalog-update" "$apisix_yaml" | grep -F -q "methods: [PUT]" \
+  || fail "$apisix_yaml catalog update route must use PUT"
+grep -A8 -F "id: api-order-cancel" "$apisix_yaml" | grep -F -q '["uri", "~~", "^/api/orders/[^/]+/cancel$"]' \
+  || fail "$apisix_yaml order cancel route must use a vars regex instead of a mid-path wildcard"
 
 sh api-gateway/tests/test-lua-unit.sh || fail "Lua unit/parity tests failed"
 
 DEV_GW='LOCAL_DEV_GATEWAY_CLIENT_SECRET__CHANGE_BEFORE_DEPLOY'
 DEV_CSRF='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
 REAL_GW='render-test-nondev-gateway-placeholder'
-REAL_CSRF='BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB='
+REAL_CSRF='MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY='
 
 assert_render_rc() {
   label="$1"; cmp="$2"; expected="$3"; shift 3
@@ -75,14 +76,18 @@ assert_render_rc "dev path unaffected" ne 3 \
 env GATEWAY_CLIENT_SECRET="$DEV_GW" CSRF_SIGNING_KEY="$DEV_CSRF" \
   sh scripts/render-apisix-config.sh >/dev/null 2>&1 \
   || fail "local render failed"
-grep -F -q "/api/_test/cart/*" "$render_local" \
-  || fail "local render stripped cart harness route"
+if grep -F -q "/api/_test/cart/*" "$render_local"; then
+  fail "local render kept dead cart harness route"
+fi
 
 env REQUIRE_NONDEV_SECRETS=1 GATEWAY_CLIENT_SECRET="$REAL_GW" CSRF_SIGNING_KEY="$REAL_CSRF" \
   sh scripts/render-apisix-config.sh >/dev/null 2>&1 \
   || fail "production-intent render failed"
 if grep -F -q "/api/_test/cart/*" "$render_local"; then
-  fail "production-intent render kept cart harness route"
+  fail "production-intent render kept dead cart harness route"
+fi
+if grep -F -q "allow_insecure_sid: true" "$render_local"; then
+  fail "production-intent render kept allow_insecure_sid"
 fi
 
 echo "api-gateway verification passed"

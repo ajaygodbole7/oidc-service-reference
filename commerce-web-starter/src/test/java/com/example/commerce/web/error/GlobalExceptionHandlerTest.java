@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -158,6 +159,29 @@ class GlobalExceptionHandlerTest {
         .andExpect(jsonPath("$.detail").value("missing authenticated principal"));
   }
 
+  @Test
+  void missingRequiredRequestParameter_mapsToBadRequest_notUnauthorized() throws Exception {
+    mvc.perform(get("/boom/needs-param"))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.type").value("https://errors.example.com/catalog/request-binding-failed"))
+        .andExpect(jsonPath("$.title").value("Invalid request"))
+        .andExpect(jsonPath("$.detail").value("request binding failed"))
+        .andExpect(jsonPath("$.errorCode").value("REQUEST_BINDING_FAILED"));
+  }
+
+  @Test
+  void unoverriddenFrameworkException_keepsEnrichedProblemShape() throws Exception {
+    mvc.perform(post("/boom/not-found"))
+        .andExpect(status().isMethodNotAllowed())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.type").value("https://errors.example.com/catalog/framework-request-error"))
+        .andExpect(jsonPath("$.title").value("Method not allowed"))
+        .andExpect(jsonPath("$.detail").value("request could not be processed"))
+        .andExpect(jsonPath("$.errorCode").value("FRAMEWORK_REQUEST_ERROR"))
+        .andExpect(jsonPath("$.timestamp").exists());
+  }
+
   // ---- fixtures
 
   private static CommerceErrorProperties baseUrl(String url) {
@@ -216,6 +240,11 @@ class GlobalExceptionHandlerTest {
     @GetMapping("/boom/needs-principal")
     String needsPrincipal(@RequestAttribute String commercePrincipal) {
       return commercePrincipal;
+    }
+
+    @GetMapping("/boom/needs-param")
+    String needsParam(@RequestParam String q) {
+      return q;
     }
 
     @PostMapping("/boom/echo")
