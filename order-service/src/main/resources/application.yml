@@ -17,8 +17,8 @@ spring:
     default-property-inclusion: non_null
   datasource:
     url: ${ORDER_DATASOURCE_URL:jdbc:postgresql://postgres:5432/order_db}
-    username: ${ORDER_DATASOURCE_USERNAME:commerce}
-    password: ${ORDER_DATASOURCE_PASSWORD:LOCAL_DEV_POSTGRES_PASSWORD__CHANGE_BEFORE_DEPLOY}
+    username: ${ORDER_DATASOURCE_USERNAME:order_app}
+    password: ${ORDER_DATASOURCE_PASSWORD:LOCAL_DEV_ORDER_DB_PASSWORD__CHANGE_BEFORE_DEPLOY}
   flyway:
     enabled: true
 

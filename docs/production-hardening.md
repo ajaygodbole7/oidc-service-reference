@@ -116,8 +116,9 @@ most care across regions.
 ## Production database operations
 
 Today each service has its own local Postgres database (`catalog_db`, `cart_db`, `order_db`,
-`payment_db`) on a single Compose container, with per-service Flyway migrations applied at
-startup. Catalog writes are gated by the `catalog:write` capability at gate 3; cart and order
+`payment_db`) on a single Compose container, with per-service local database logins and
+per-service Flyway migrations applied at startup. Catalog writes are gated by the
+`catalog:write` capability at gate 3; cart and order
 `owner_sub` columns are the intrinsic-ownership fact the application service checks directly,
 never a `WHERE owner_id = ?` shortcut for a targeted resource.
 

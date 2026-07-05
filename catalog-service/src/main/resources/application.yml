@@ -15,8 +15,8 @@ spring:
     name: catalog-service
   datasource:
     url: ${CATALOG_DATASOURCE_URL:jdbc:postgresql://postgres:5432/catalog_db}
-    username: ${CATALOG_DATASOURCE_USERNAME:commerce}
-    password: ${CATALOG_DATASOURCE_PASSWORD:LOCAL_DEV_POSTGRES_PASSWORD__CHANGE_BEFORE_DEPLOY}
+    username: ${CATALOG_DATASOURCE_USERNAME:catalog_app}
+    password: ${CATALOG_DATASOURCE_PASSWORD:LOCAL_DEV_CATALOG_DB_PASSWORD__CHANGE_BEFORE_DEPLOY}
   flyway:
     enabled: true
 

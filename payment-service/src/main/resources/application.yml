@@ -6,8 +6,8 @@ spring:
     name: payment-service
   datasource:
     url: ${PAYMENT_DATASOURCE_URL:jdbc:postgresql://postgres:5432/payment_db}
-    username: ${PAYMENT_DATASOURCE_USERNAME:commerce}
-    password: ${PAYMENT_DATASOURCE_PASSWORD:LOCAL_DEV_POSTGRES_PASSWORD__CHANGE_BEFORE_DEPLOY}
+    username: ${PAYMENT_DATASOURCE_USERNAME:payment_app}
+    password: ${PAYMENT_DATASOURCE_PASSWORD:LOCAL_DEV_PAYMENT_DB_PASSWORD__CHANGE_BEFORE_DEPLOY}
   flyway:
     enabled: true
 

@@ -103,6 +103,34 @@ if command -v docker >/dev/null 2>&1; then
       if [ -n "$missing_db" ]; then
         fail_check HARNESS-POSTGRES-INIT "missing database(s):$missing_db; recreate the local postgres-data volume or run a migration-safe init repair"
       fi
+      catalog_db_user="${CATALOG_DATASOURCE_USERNAME:-catalog_app}"
+      cart_db_user="${CART_DATASOURCE_USERNAME:-cart_app}"
+      order_db_user="${ORDER_DATASOURCE_USERNAME:-order_app}"
+      payment_db_user="${PAYMENT_DATASOURCE_USERNAME:-payment_app}"
+      missing_role=""
+      for role in "$catalog_db_user" "$cart_db_user" "$order_db_user" "$payment_db_user"; do
+        if ! docker compose exec -T postgres psql \
+            -U "${POSTGRES_USER:-commerce}" -d commerce -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$role'" \
+            | grep -q 1; then
+          missing_role="$missing_role $role"
+        fi
+      done
+      if [ -n "$missing_role" ]; then
+        fail_check HARNESS-POSTGRES-INIT "missing service database role(s):$missing_role; recreate the local postgres-data volume or run a migration-safe init repair"
+      fi
+      wrong_owner=""
+      for entry in "catalog_db:$catalog_db_user" "cart_db:$cart_db_user" "order_db:$order_db_user" "payment_db:$payment_db_user"; do
+        db="${entry%%:*}"
+        owner="${entry#*:}"
+        if ! docker compose exec -T postgres psql \
+            -U "${POSTGRES_USER:-commerce}" -d commerce -tAc "SELECT 1 FROM pg_database WHERE datname = '$db' AND pg_get_userbyid(datdba) = '$owner'" \
+            | grep -q 1; then
+          wrong_owner="$wrong_owner $db->$owner"
+        fi
+      done
+      if [ -n "$wrong_owner" ]; then
+        fail_check HARNESS-POSTGRES-INIT "database owner mismatch:$wrong_owner; services must not connect as the bootstrap role"
+      fi
       unmigrated_db=""
       for db in catalog_db cart_db order_db payment_db; do
         if ! docker compose exec -T postgres psql \
@@ -114,7 +142,7 @@ if command -v docker >/dev/null 2>&1; then
       if [ -n "$unmigrated_db" ]; then
         fail_check HARNESS-POSTGRES-INIT "database(s) exist but have no applied Flyway migration:$unmigrated_db"
       fi
-      pass HARNESS-POSTGRES-INIT "catalog_db, cart_db, order_db, and payment_db exist and are Flyway-migrated"
+      pass HARNESS-POSTGRES-INIT "service databases exist, are service-role owned, and are Flyway-migrated"
     fi
   else
     pending HARNESS-SERVICE-HEALTH "compose stack is not running; run scripts/up.sh when ready"

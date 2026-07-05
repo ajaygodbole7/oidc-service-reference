@@ -3,6 +3,7 @@ package com.example.commerce.order;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.commerce.order.service.OrderApplicationService;
+import com.example.commerce.order.service.OrderCheckoutPersistence;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,8 +44,16 @@ class OrderServiceContextTest {
   @Autowired
   private OrderApplicationService orderApplicationService;
 
+  @Autowired
+  private OrderCheckoutPersistence orderCheckoutPersistence;
+
   @Test
   void transactionalApplicationServiceIsProxyable() {
     assertThat(AopUtils.isAopProxy(orderApplicationService)).isTrue();
+  }
+
+  @Test
+  void transactionalCheckoutPersistenceIsProxyable() {
+    assertThat(AopUtils.isAopProxy(orderCheckoutPersistence)).isTrue();
   }
 }

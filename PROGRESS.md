@@ -369,10 +369,10 @@ writes succeed only through `catalog:write` plus SpiceDB `store:main#manage`.
 
 ## Exact next action
 
-Current active work is the Fable 5 code-review fix pass. The known code findings have been patched
-and the non-Docker static/unit/frontend gates are green. The remaining acceptance work is live proof:
-run the Docker-backed gateway/Lua parity checks, `verify-live-all.sh`, and browser E2E once Docker
-access is available and the host has enough disk.
+Current active work is the Fable 5 completion/review pass. The known code findings are patched, the
+Docker-backed static aggregate now passes, and the transactional proxy context tests boot against
+real Postgres. The heavy live run was rerun from a cold Docker state on 2026-07-05 and passed end to
+end after resetting the stale Postgres dev volume.
 
 Do not reintroduce SpiceDB/ReBAC/four-gate language; the current platform model is gateway session
 -> service JWT -> scope/role, with cart/order owner identity checked in the application service.
@@ -387,19 +387,20 @@ Fresh agents should start with:
 
 ```sh
 docker compose config --quiet
-sh scripts/verify-all.sh
-sh scripts/verify-live-all.sh
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn sh scripts/verify-all.sh
+JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn sh scripts/verify-live-all.sh
 ```
 
 Next concrete implementation steps:
-1. Re-run Docker-backed acceptance after the sandbox/Docker permission block clears; do not mark the
-   Fable 5 pass accepted from static gates alone.
-2. Keep verifier runs sequential when they invoke Maven `clean`; parallel Maven gates can
+1. Review the accepted diff and commit the Fable 5/local Postgres isolation slice when ready.
+2. Free disk before any future cold full-stack build. The accepted 2026-07-05 cold run required a
+   full Docker prune first and was pruned again afterward.
+3. Keep verifier runs sequential when they invoke Maven `clean`; parallel Maven gates can
    delete each other's reactor outputs.
-3. Prefer `ORDER_PAYMENT_SECURITY_SKIP_UP=1`, `CATALOG_SECURITY_SKIP_UP=1`, and
+4. Prefer `ORDER_PAYMENT_SECURITY_SKIP_UP=1`, `CATALOG_SECURITY_SKIP_UP=1`, and
    `CART_SECURITY_SKIP_UP=1` against an already-running stack when disk is tight.
-4. Consider adding a no-build mode to `scripts/up.sh` before the next heavy live cycle.
-5. Do not let Postgres ownership columns become hidden authorization shortcuts; cart/order owner
+5. Consider adding a no-build mode to `scripts/up.sh` before the next heavy live cycle.
+6. Do not let Postgres ownership columns become hidden authorization shortcuts; cart/order owner
    identity checks belong in application services, after the scope gate.
 
 Do not create runnable `scripts/agent-init.sh` or `scripts/agent-loop.sh` yet. Do not
@@ -407,8 +408,8 @@ add CI/CD; this repo remains local-first.
 
 ## Acceptance gate
 
-The active Fable 5 fix pass is accepted only when the touched static/unit gates pass and, when Docker
-is available, the live acceptance run passes:
+The active Fable 5 fix pass is accepted when the touched static/unit gates pass and, for full slice
+acceptance, the live acceptance run passes:
 - `sh scripts/verify-all.sh`
 - `sh scripts/verify-frontend.sh`
 - `sh scripts/verify-live-all.sh`
@@ -452,7 +453,7 @@ Harness output remains bounded: stable IDs and pass/fail only, no tokens, cookie
 
 ## Verifier status
 
-Fable 5 review/fix pass — CODE PATCHED / LIVE PENDING 2026-07-04:
+Fable 5 review/fix pass — CODE PATCHED / STATIC GREEN / COLD LIVE GREEN 2026-07-05:
 
 Patched:
 - S2S token requests now explicitly ask for the narrow cart/payment audiences and scopes; the
@@ -488,9 +489,56 @@ Patched:
   `commerce.error.base-url` fails fast if missing or `about:blank`.
 - Auth-service token-exchange/refresh transient failures log a bounded root cause server-side while
   returning scrubbed client problem details. `InternalResolveControllerTest` no longer requires
-  Mockito self-attach, so it runs in this sandbox.
+  Mockito inline self-attach for refresh-lock behavior.
+- Final Fable completion review removed the accidental `.github/workflows/ci.yml` proposal to
+  preserve local-first/no-CI doctrine; kept the local `scripts/verify-contract-drift.sh` harness.
+- Postgres isolation is now database-per-service **and login-per-service**: `catalog_app`,
+  `cart_app`, `order_app`, and `payment_app` own their respective local databases, services use
+  those credentials by default, and `verify-all.sh` checks role/owner drift when the stack is up.
+- Order's Spring context test now also proves `OrderCheckoutPersistence` is AOP-proxied, guarding
+  the transactional persist-and-link boundary in addition to `OrderApplicationService`.
+
+Watched during the final completion review:
+- `git diff --check` — PASS.
+- `docker compose config --quiet` — PASS.
+- `sh scripts/verify-contract-drift.sh` — PASS.
+- `sh scripts/verify-architecture.sh` — PASS.
+- `JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn mvn -q -pl cart-service,order-service,catalog-service,payment-service,commerce-web-starter -am test-compile` — PASS.
+- `JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn mvn -q -f auth-service/pom.xml test-compile` — PASS.
+- `cd frontend && pnpm exec tsc --noEmit` — PASS.
+- Focused backend/auth/frontend Fable tests — PASS.
+- Escalated Testcontainers context tests: `CartServiceContextTest` 1/1 PASS; `OrderServiceContextTest`
+  2/2 PASS.
+- Escalated `JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn sh scripts/verify-all.sh`
+  — PASS, with expected explicit live SEC `PENDING` rows because the full stack was not running.
 - Live evidence gaps have harness coverage in code: catalog live E2E covers merchant `PUT`, and the
   order/payment live harness counts payment authorization rows for replay and collision cases.
+
+Heavy live reruns on 2026-07-05:
+- `docker compose config --quiet` — PASS.
+- First `JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn sh scripts/verify-live-all.sh` —
+  FAIL before browser/security probes. All service images built, Keycloak/Postgres/Valkey became
+  healthy, then `catalog-service` and `payment-service` exited during startup. Catalog logs show
+  Flyway failing to obtain a connection with `FATAL: password authentication failed for user
+  "catalog_app"`.
+- The failed partial stack was stopped with `docker compose down` without deleting volumes.
+- Disk evidence: `/System/Volumes/Data` started at about 5.0 GiB free and was about 3.4 GiB free
+  after the failed cold build.
+- Human then directed Docker cleanup and a cold restart. Ran `docker compose down -v`, then
+  `docker system prune -af --volumes`; Docker was empty and host disk rose to about 7.7 GiB free.
+- Second `JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn sh scripts/verify-live-all.sh`
+  — PASS from cold. It pulled base images, rebuilt all service images, created a fresh
+  `postgres-data` volume, booted the stack healthy, and completed the live battery:
+  `SEC-NO-BROWSER-TOKENS`; cart owner isolation, spoofed identity headers, overwritten browser
+  bearer, no resource hijack, and non-commerce audience; catalog anonymous-read-only/non-merchant
+  deny/merchant write; payment no-browser-route, wrong-client, rejects-user-token; checkout
+  idempotent replay and idempotency collision. Final harness line:
+  `full local live acceptance completed — browser token boundary, cart, catalog, and order/payment
+  live SEC gates green`.
+- After acceptance, ran `sh scripts/down.sh` and `docker system prune -af --volumes`. Final state:
+  Compose stack down. Removed the remaining named `oidc-service-reference_postgres-data` volume, so
+  Docker images/containers/volumes/build cache were all at 0B; `/System/Volumes/Data` was about
+  7.5 GiB free.
 
 Watched verifiers in this pass:
 
@@ -1239,12 +1287,14 @@ verification.
 
 ## Blockers
 
-- Docker is currently unavailable from this shell (`Cannot connect to the Docker daemon at
-  unix:///Users/ajaygodbole/.docker/run/docker.sock`), so live APISIX Lua, Testcontainers, and
-  full-stack E2E gates are blocked until Docker is reachable again.
-- The Fable 5 pass still has confirmed open design items; do not commit it as an accepted slice until
-  the remaining checkout/cart lifecycle and idempotency recovery questions are either fixed or
-  deliberately documented as deferred.
+- Docker is available with escalation from this shell. Non-escalated Docker socket access is still
+  sandbox-blocked, so use the approved/escalated path for Testcontainers, APISIX Lua parity, and
+  compose inspection.
+- Cold full live stack acceptance (`scripts/verify-live-all.sh`) passed on 2026-07-05 after resetting
+  the stale local Postgres dev volume and pruning Docker.
+- Existing local `postgres-data` volumes from before the per-service DB-role patch can fail the new
+  login/password/owner expectations until recreated (`docker compose down -v && sh scripts/up.sh`) or
+  repaired. The 2026-07-05 accepted run proved a fresh volume is healthy.
 - Host disk is still the practical constraint: after the 2026-07-04 full offline, live, and browser
   E2E run, `/System/Volumes/Data` had about 4.2 GiB free. Do not start another cold full-stack build
   without checking disk first. Prefer warm-stack `LIVE_ALL_SKIP_UP=1` loops when iterating.
@@ -1267,13 +1317,18 @@ verification.
 
 ## Session handoff
 
-2026-07-04 Fable 5 review/fix pass is in progress and uncommitted. The first patch wave fixed many
-high-confidence issues across S2S token narrowing, gateway routes, harness false greens, domain
-validation, payment command shape, frontend checkout idempotency-key reuse, secret sentinels, and
-current-design docs. It also fixed transactional proxying and checkout cart consumption. Static/unit/
-frontend gates listed in Verifier status passed; Docker/live gates are blocked by non-escalated Docker
-access. Remaining work should start with unlinked-claim idempotency recovery, payment error mapping,
-shared framework-error enrichment, and live coverage for catalog update/payment call-count evidence.
+2026-07-05 heavy live acceptance is green from a cold Docker state. The first rerun exposed the stale
+Postgres dev-volume credential problem (`catalog_app` auth failure); the human directed Docker cleanup
+and cold restart, so Codex ran `docker compose down -v`, `docker system prune -af --volumes`, then
+`JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn sh scripts/verify-live-all.sh`. The
+second cold run passed all live SEC gates. The accepted stack was torn down and Docker was pruned
+again; final disk was about 6.9 GiB free. Next action is review/commit of the accepted Fable 5/local
+Postgres isolation slice, not another live rerun unless code changes.
+
+2026-07-04 Fable 5 review/fix pass is patched and locally verified at the static/unit/context level.
+The final completion review removed accidental CI, added per-service Postgres logins, strengthened
+the transactional checkout proxy guard, and re-ran `verify-all.sh` with Docker escalation under Java
+26. The 2026-07-05 cold live rerun closes the remaining live acceptance gap.
 
 2026-07-04 publishability pass is accepted and ready to commit locally. It changed only docs:
 README, architecture diagrams, production-hardening wording, a new local runbook, and this progress
@@ -1934,3 +1989,42 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   parity and failed on Docker socket permission; an escalated rerun was rejected by the Codex
   usage-limit gate ("try again at 6:53 PM"), so Docker/live acceptance remains pending without
   workaround.
+- 2026-07-04 21:03 PDT — Codex — reviewed Claude's final Fable changes against the attached Fable 5
+  artifact and closed the remaining local-reference gaps found in this pass. Removed the accidental
+  GitHub Actions CI workflow proposal entirely (local-first/no CI/CD remains the contract). Added a
+  proxy assertion for `OrderCheckoutPersistence` so the transactional persist-and-link boundary is
+  proven by a real Spring context, not direct-constructor unit tests. Tightened local Postgres
+  isolation from database-per-service only to database-plus-login-per-service: `catalog_app`,
+  `cart_app`, `order_app`, and `payment_app` own their respective DBs; services default to those
+  credentials; `.env.example`, application defaults, Compose, runbook, production-hardening, and
+  `verify-all.sh` were updated. Watched green: `git diff --check`; `docker compose config --quiet`;
+  `verify-contract-drift.sh`; `verify-architecture.sh`; backend/auth `test-compile`; frontend
+  `tsc --noEmit`; focused backend/auth/frontend Fable tests; escalated Testcontainers context tests
+  (`CartServiceContextTest` 1/1, `OrderServiceContextTest` 2/2); escalated Java-26
+  `scripts/verify-all.sh` EXIT 0. Full live stack acceptance (`scripts/verify-live-all.sh`) was not
+  rerun in this pass; `verify-all.sh` correctly left live SEC rows as explicit PENDING because the
+  stack was not running.
+- 2026-07-05 07:35 PDT — Codex — reran the heavy full live stack acceptance at the human's request:
+  `JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn sh scripts/verify-live-all.sh`.
+  The cold build completed service image builds and brought Keycloak/Postgres/Valkey healthy, but
+  Compose failed before the browser/security probes because `catalog-service` exited during Flyway
+  initialization with `FATAL: password authentication failed for user "catalog_app"`; `payment-service`
+  exited in the same startup window. `docker compose ps -a` captured catalog/payment exited, auth
+  healthy, cart/order/apisix not started. The failed stack was stopped with `docker compose down`
+  without deleting volumes. Disk was tight: `/System/Volumes/Data` started around 5.0 GiB free and was
+  around 3.4 GiB free after the failed cold build. Next action is a human-approved Postgres dev-volume
+  reset or targeted role/password repair, plus disk cleanup, then rerun `scripts/verify-live-all.sh`.
+- 2026-07-05 07:51 PDT — Codex — human directed Docker cleanup and cold restart. Ran
+  `docker compose down -v` to remove the stale Postgres volume, then `docker system prune -af --volumes`
+  to clear images, build cache, and unused volumes; Docker reported 0B images/containers/cache and host
+  disk rose to about 7.7 GiB free. Reran
+  `JAVA_HOME=/Users/ajaygodbole/.sdkman/candidates/java/26-amzn sh scripts/verify-live-all.sh` from
+  cold. It pulled base images, rebuilt auth/cart/catalog/order/payment images, created a fresh
+  `postgres-data` volume, booted Keycloak/Postgres/Valkey/domain services/APISIX healthy, and passed
+  the full live battery: `SEC-NO-BROWSER-TOKENS`, all cart live cases, all catalog live cases, and
+  order/payment live checks including checkout replay/collision with payment call-count evidence. Final
+  harness line: `full local live acceptance completed — browser token boundary, cart, catalog, and
+  order/payment live SEC gates green`. After acceptance, ran `sh scripts/down.sh` and
+  `docker system prune -af --volumes`; then removed the remaining named
+  `oidc-service-reference_postgres-data` volume. Final state was stack down, Docker images/containers/
+  volumes/build cache all at 0B, and `/System/Volumes/Data` about 7.5 GiB free.

@@ -69,6 +69,11 @@ sh scripts/down.sh
 `down.sh` removes containers and the Compose network but keeps volumes. Use a volume reset only when
 you intentionally want a fresh local database.
 
+The Postgres init script creates one database login per service (`catalog_app`, `cart_app`,
+`order_app`, `payment_app`). If you are reusing an older local `postgres-data` volume from before
+those roles existed, recreate the volume (`docker compose down -v && sh scripts/up.sh`) or apply an
+equivalent local repair before expecting the service-role harness check to pass.
+
 ## Verification ladder
 
 Run static first. It is cheaper and catches most code and architecture mistakes before the Docker

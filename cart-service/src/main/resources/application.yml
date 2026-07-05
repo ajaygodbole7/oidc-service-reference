@@ -3,8 +3,8 @@ spring:
     name: cart-service
   datasource:
     url: ${CART_DATASOURCE_URL:jdbc:postgresql://postgres:5432/cart_db}
-    username: ${CART_DATASOURCE_USERNAME:commerce}
-    password: ${CART_DATASOURCE_PASSWORD:LOCAL_DEV_POSTGRES_PASSWORD__CHANGE_BEFORE_DEPLOY}
+    username: ${CART_DATASOURCE_USERNAME:cart_app}
+    password: ${CART_DATASOURCE_PASSWORD:LOCAL_DEV_CART_DB_PASSWORD__CHANGE_BEFORE_DEPLOY}
   flyway:
     enabled: true
 
