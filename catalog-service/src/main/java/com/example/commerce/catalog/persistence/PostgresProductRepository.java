@@ -64,9 +64,7 @@ public final class PostgresProductRepository implements ProductRepository {
       } catch (DuplicateKeyException exception) {
         if (isSkuConflict(exception)) {
           throw new ConflictException(
-              "duplicate-sku",
-              "A product with SKU '" + product.sku().value() + "' already exists.",
-              exception);
+              "duplicate-sku", duplicateSkuDetail(product.sku().value()), exception);
         }
         throw exception;
       }
@@ -81,6 +79,15 @@ public final class PostgresProductRepository implements ProductRepository {
   private static boolean isSkuConflict(DuplicateKeyException exception) {
     String message = String.valueOf(exception.getMostSpecificCause().getMessage());
     return message.contains("products_sku_key");
+  }
+
+  // The SKU is merchant-supplied and echoed into the 409 detail and the WARN log line; Sku allows up
+  // to 255 chars including control characters. Strip CR/LF and cap the length so a hostile SKU cannot
+  // forge log lines or reflect unbounded input. Mirrors ProductNotFoundException.bounded().
+  static String duplicateSkuDetail(String sku) {
+    String sanitized = sku.replaceAll("[\\r\\n]+", " ");
+    String bounded = sanitized.length() > 32 ? sanitized.substring(0, 32) + "..." : sanitized;
+    return "A product with SKU '" + bounded + "' already exists.";
   }
 
   private static ProductRow toRow(Product product) {
