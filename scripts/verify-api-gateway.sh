@@ -64,16 +64,21 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-assert_render_rc "refuses dev gateway secret" eq 3 \
+# Fail-closed is the DEFAULT: a render with no posture flag rejects dev sentinels.
+assert_render_rc "refuses dev gateway secret by default" eq 3 \
+  GATEWAY_CLIENT_SECRET="$DEV_GW" CSRF_SIGNING_KEY="$REAL_CSRF"
+assert_render_rc "refuses dev csrf key by default" eq 3 \
+  GATEWAY_CLIENT_SECRET="$REAL_GW" CSRF_SIGNING_KEY="$DEV_CSRF"
+# Legacy REQUIRE_NONDEV_SECRETS=1 still forces production-intent (backward compatible).
+assert_render_rc "refuses dev gateway secret under legacy prod flag" eq 3 \
   REQUIRE_NONDEV_SECRETS=1 GATEWAY_CLIENT_SECRET="$DEV_GW" CSRF_SIGNING_KEY="$REAL_CSRF"
-assert_render_rc "refuses dev csrf key" eq 3 \
-  REQUIRE_NONDEV_SECRETS=1 GATEWAY_CLIENT_SECRET="$REAL_GW" CSRF_SIGNING_KEY="$DEV_CSRF"
 assert_render_rc "allows real secrets under prod flag" ne 3 \
   REQUIRE_NONDEV_SECRETS=1 GATEWAY_CLIENT_SECRET="$REAL_GW" CSRF_SIGNING_KEY="$REAL_CSRF"
-assert_render_rc "dev path unaffected" ne 3 \
-  GATEWAY_CLIENT_SECRET="$DEV_GW" CSRF_SIGNING_KEY="$DEV_CSRF"
+# A local/dev render must opt OUT explicitly with ALLOW_DEV_SECRETS=1.
+assert_render_rc "dev sentinels allowed only under explicit dev opt-out" ne 3 \
+  ALLOW_DEV_SECRETS=1 GATEWAY_CLIENT_SECRET="$DEV_GW" CSRF_SIGNING_KEY="$DEV_CSRF"
 
-env GATEWAY_CLIENT_SECRET="$DEV_GW" CSRF_SIGNING_KEY="$DEV_CSRF" \
+env ALLOW_DEV_SECRETS=1 GATEWAY_CLIENT_SECRET="$DEV_GW" CSRF_SIGNING_KEY="$DEV_CSRF" \
   sh scripts/render-apisix-config.sh >/dev/null 2>&1 \
   || fail "local render failed"
 if grep -F -q "/api/_test/cart/*" "$render_local"; then

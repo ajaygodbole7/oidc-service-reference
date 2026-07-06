@@ -89,17 +89,29 @@ if [ "$csrf_bytes" -lt 32 ]; then
   csrf_invalid "decodes to ${csrf_bytes} bytes"
 fi
 
+# Render posture. Fail-closed (production-intent) is the DEFAULT: dev sentinel
+# secrets are rejected and local-only concessions (bare `sid`, test routes) are
+# stripped below. A local/dev render opts OUT explicitly with ALLOW_DEV_SECRETS=1.
+# The legacy REQUIRE_NONDEV_SECRETS=1 still forces production-intent and wins over
+# the dev opt-out, so existing production invocations are unchanged.
+dev_render=0
+if [ "${ALLOW_DEV_SECRETS:-0}" = "1" ]; then
+  dev_render=1
+fi
+if [ "${REQUIRE_NONDEV_SECRETS:-0}" = "1" ]; then
+  dev_render=0
+fi
+
 # Fail-closed sentinel guard for the gateway's secrets. The Auth Service has
 # SecretSentinelValidator, which refuses to BOOT on a dev sentinel; the gateway
 # has no equivalent, because APISIX's plugin check_schema cannot safely fail a
 # route load, so the Lua guard only WARNs. Render time is the one place we can
 # fail closed for GATEWAY_CLIENT_SECRET (which authenticates the gateway ->
 # /internal/resolve call made on every /api request) and the CSRF signing key.
-# Opt-in: a non-dev deploy sets REQUIRE_NONDEV_SECRETS=1 so a copied artifact
-# that forgot to rotate these refuses to render instead of mounting a gateway
-# that trusts a publicly-known dev secret. Default off -> dev render unchanged.
+# A production-intent render (the default) that still carries a publicly-known dev
+# secret refuses to render instead of mounting a gateway that trusts it.
 DEV_CSRF_KEY_SENTINEL='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
-if [ "${REQUIRE_NONDEV_SECRETS:-0}" = "1" ]; then
+if [ "$dev_render" -eq 0 ]; then
   sentinels=
   case "$GATEWAY_CLIENT_SECRET" in
     *CHANGE_BEFORE_DEPLOY*) sentinels="$sentinels GATEWAY_CLIENT_SECRET" ;;
@@ -108,9 +120,9 @@ if [ "${REQUIRE_NONDEV_SECRETS:-0}" = "1" ]; then
     sentinels="$sentinels CSRF_SIGNING_KEY"
   fi
   if [ -n "$sentinels" ]; then
-    printf 'fatal: REQUIRE_NONDEV_SECRETS=1 but dev sentinel secret(s) present:%s\n' \
+    printf 'fatal: production-intent render but dev sentinel secret(s) present:%s\n' \
       "$sentinels" >&2
-    printf 'hint: rotate these to real secrets before rendering for a non-dev deploy.\n' >&2
+    printf 'hint: rotate these to real secrets, or set ALLOW_DEV_SECRETS=1 for a local/dev render.\n' >&2
     exit 3
   fi
 fi
@@ -127,11 +139,11 @@ fi
 envsubst '${GATEWAY_CLIENT_SECRET} ${CSRF_SIGNING_KEY} ${APISIX_IDP_TOKEN_URL} ${GATEWAY_CLIENT_ID}' \
   < "$TEMPLATE" > "$RENDERED"
 
-# Strip local/test-only concessions from a production-intent render. The bare `sid`
-# opt-in exists only because local dev is plain HTTP; a production-intent render
-# must require the secure `__Host-sid` envelope. The test-route strip is kept
-# idempotent so older local templates render safely too.
-if [ "${REQUIRE_NONDEV_SECRETS:-0}" = "1" ]; then
+# Strip local/test-only concessions from a production-intent render (the default).
+# The bare `sid` opt-in exists only because local dev is plain HTTP; a
+# production-intent render must require the secure `__Host-sid` envelope. The
+# test-route strip is kept idempotent so older local templates render safely too.
+if [ "$dev_render" -eq 0 ]; then
   noecho="$(mktemp)"
   sed '/# >>> test-only routes/,/# <<< test-only routes/d' "$RENDERED" > "$noecho"
   nolocal="$(mktemp)"

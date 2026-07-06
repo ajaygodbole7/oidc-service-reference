@@ -25,7 +25,10 @@ DEV_GATEWAY_SECRET='LOCAL_DEV_GATEWAY_CLIENT_SECRET__CHANGE_BEFORE_DEPLOY'
 APISIX_IDP_TOKEN_URL="${APISIX_IDP_TOKEN_URL:-http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/token}"
 
 info "rendering APISIX route config"
-GATEWAY_CLIENT_SECRET="$DEV_GATEWAY_SECRET" CSRF_SIGNING_KEY="$DEV_CSRF_KEY" \
+# ALLOW_DEV_SECRETS=1 opts this local render OUT of the fail-closed default so the
+# CHANGE_BEFORE_DEPLOY sentinels + bare `sid` are permitted (safe: loopback-bound).
+ALLOW_DEV_SECRETS=1 \
+  GATEWAY_CLIENT_SECRET="$DEV_GATEWAY_SECRET" CSRF_SIGNING_KEY="$DEV_CSRF_KEY" \
   APISIX_IDP_TOKEN_URL="$APISIX_IDP_TOKEN_URL" \
   sh "$SCRIPT_DIR/render-apisix-config.sh"
 

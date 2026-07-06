@@ -69,6 +69,38 @@ class CartApplicationServiceTest {
   }
 
   @Test
+  void get_cart_bounds_a_hostile_cart_id_before_it_reaches_the_not_found_message() {
+    CartApplicationService service = service(repository());
+    // A caller-supplied path id carrying CR/LF and unbounded length: it is echoed into the 404
+    // detail and the WARN log line, so it must be sanitized (no forged log lines, bounded reflection).
+    String hostile = "x".repeat(40) + "\r\n2026-07-05 WARN forged-log-line";
+
+    assertThatThrownBy(() -> service.getCart(principal("alice", "cart:read"), new CartId(hostile)))
+        .isInstanceOf(CartNotFoundException.class)
+        .hasMessageNotContaining("\n")
+        .hasMessageNotContaining("\r")
+        .hasMessageNotContaining("forged-log-line")
+        .hasMessageContaining("cart not found: " + "x".repeat(32) + "...");
+  }
+
+  @Test
+  void add_item_bounds_a_hostile_product_id_before_it_reaches_the_not_in_catalog_message() {
+    RecordingCartRepository repository = new RecordingCartRepository(List.of());
+    CartApplicationService service = new CartApplicationService(
+        repository, new com.example.commerce.security.ScopeAuthorizer(),
+        productId -> Optional.empty(), () -> new CartId("server-generated-cart"));
+    String hostile = "y".repeat(40) + "\r\n2026-07-05 WARN forged-log-line";
+
+    assertThatThrownBy(() -> service.addItem(
+        principal("alice", "cart:write"), new AddItemCommand(new ProductId(hostile), new Quantity(1))))
+        .isInstanceOf(ProductNotInCatalogException.class)
+        .hasMessageNotContaining("\n")
+        .hasMessageNotContaining("\r")
+        .hasMessageNotContaining("forged-log-line")
+        .hasMessageContaining("product not found: " + "y".repeat(32) + "...");
+  }
+
+  @Test
   void get_current_cart_without_read_scope_denies_before_the_repository_lookup() {
     RecordingCartRepository repository = repository();
     CartApplicationService service = service(repository);
