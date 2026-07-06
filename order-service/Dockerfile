@@ -3,9 +3,16 @@
 FROM eclipse-temurin:26-jdk-jammy AS build
 
 ARG MAVEN_VERSION=3.9.11
+# Verify the tarball's SHA-512 (published on the Apache dist site for
+# apache-maven-${MAVEN_VERSION}-bin.tar.gz) before extraction, so a tampered or
+# truncated download fails the build instead of being executed.
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && \
     curl -fsSL "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz" \
-      | tar -xz -C /opt && \
+      -o /tmp/apache-maven.tar.gz && \
+    echo "bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978  /tmp/apache-maven.tar.gz" \
+      | sha512sum -c - && \
+    tar -xzf /tmp/apache-maven.tar.gz -C /opt && \
+    rm -f /tmp/apache-maven.tar.gz && \
     ln -s /opt/apache-maven-${MAVEN_VERSION}/bin/mvn /usr/local/bin/mvn && \
     rm -rf /var/lib/apt/lists/*
 

@@ -18,9 +18,14 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.jdbc.core.JdbcAggregateTemplate;
 
 /**
- * Postgres-backed {@link ProductRepository}. The product id is a business-assigned key, so
- * {@code save} chooses insert vs update explicitly (Spring Data JDBC's CrudRepository.save would
- * always issue an UPDATE for a non-null assigned id).
+ * Postgres-backed {@link ProductRepository}. Insert vs update is decided by the row's
+ * {@code @Version}, which is round-tripped through the domain: {@link #findById} carries the
+ * persisted version onto the {@link Product}, {@link Product#update} preserves it, and {@link #save}
+ * writes it straight back with no re-read. A fresh product has a null version and inserts; a loaded
+ * product updates with {@code WHERE version = ?} sourced from the version the caller read, which
+ * bumps the version and turns a concurrent stale write into an {@code OptimisticLockingFailureException}
+ * (mapped to 409 by the shared handler). Because the version is the one the caller observed, the lock
+ * bites through the domain API — two merchants cannot both win a PUT. Mirrors {@code PostgresCartRepository}.
  */
 public final class PostgresProductRepository implements ProductRepository {
 
@@ -55,19 +60,16 @@ public final class PostgresProductRepository implements ProductRepository {
 
   @Override
   public Product save(Product product) {
-    ProductRow row = toRow(product);
-    if (rows.existsById(product.id().value())) {
-      aggregateTemplate.update(row);
-    } else {
-      try {
-        aggregateTemplate.insert(row);
-      } catch (DuplicateKeyException exception) {
-        if (isSkuConflict(exception)) {
-          throw new ConflictException(
-              "duplicate-sku", duplicateSkuDetail(product.sku().value()), exception);
-        }
-        throw exception;
+    // @Version drives insert (null) vs update (WHERE version = ?), so no existsById round-trip is
+    // needed. A duplicate SKU can only surface on the insert path; translate it to a 409.
+    try {
+      aggregateTemplate.save(toRow(product));
+    } catch (DuplicateKeyException exception) {
+      if (isSkuConflict(exception)) {
+        throw new ConflictException(
+            "duplicate-sku", duplicateSkuDetail(product.sku().value()), exception);
       }
+      throw exception;
     }
     return product;
   }
@@ -98,7 +100,8 @@ public final class PostgresProductRepository implements ProductRepository {
         product.price().amount(),
         product.price().currency(),
         product.inventoryStatus().name(),
-        product.storeId().value());
+        product.storeId().value(),
+        product.version());
   }
 
   private static Product toDomain(ProductRow row) {
@@ -108,6 +111,7 @@ public final class PostgresProductRepository implements ProductRepository {
         new ProductName(row.name()),
         new Money(row.priceAmount(), row.priceCurrency()),
         InventoryStatus.valueOf(row.inventoryStatus()),
-        new StoreId(row.storeId()));
+        new StoreId(row.storeId()),
+        row.version());
   }
 }

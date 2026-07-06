@@ -49,6 +49,29 @@ class SessionRecordTest {
         .isFalse();
   }
 
+  @Test
+  void toStringRedactsTokenMaterial() {
+    // The record's auto-generated toString would dump every token; any
+    // accidental log/exception interpolation must never leak them. Non-token
+    // fields stay visible for debuggability.
+    SessionRecord session = new SessionRecord(
+        "super-secret-access-token",
+        "super-secret-refresh-token",
+        "super-secret-id-token",
+        Instant.now().plusSeconds(300),
+        Instant.now().plusSeconds(1800),
+        Map.of("sub", "alice"));
+
+    String rendered = session.toString();
+
+    assertThat(rendered)
+        .as("token material must never appear in toString (never-in-logs invariant)")
+        .doesNotContain("super-secret-access-token")
+        .doesNotContain("super-secret-refresh-token")
+        .doesNotContain("super-secret-id-token")
+        .contains("<redacted>");
+  }
+
   // --- B5: optional IdP-independent refresh-token-age ceiling ---------------
   // refresh_expires_in is a Keycloak-ism; Okta/Auth0/Entra omit it, so
   // refreshExpiresAt is null and the IdP-derived check can never fire. The

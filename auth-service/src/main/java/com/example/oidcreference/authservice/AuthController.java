@@ -910,6 +910,20 @@ class AuthController {
     if (savedRequest == null || savedRequest.isBlank()) {
       return "/";
     }
+    // Self-defend regardless of caller: the return value goes straight into
+    // the post-login Location header, so mirror isValidReturnTo's backslash
+    // and control-char rejection. Browsers normalise '\' to '/' in a Location
+    // header ('/\\evil' can become '//evil' and cross the origin), and control
+    // chars (CR/LF/NUL) enable HTTP-response-splitting.
+    if (savedRequest.indexOf('\\') >= 0 || containsEncodedBackslash(savedRequest)) {
+      return "/";
+    }
+    for (int i = 0; i < savedRequest.length(); i++) {
+      char c = savedRequest.charAt(i);
+      if (c < 0x20 || c == 0x7F) {
+        return "/";
+      }
+    }
     URI uri;
     try {
       uri = URI.create(savedRequest);

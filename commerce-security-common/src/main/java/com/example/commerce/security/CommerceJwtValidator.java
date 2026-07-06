@@ -92,11 +92,16 @@ public final class CommerceJwtValidator implements TokenValidator {
     var p = new DefaultJWTProcessor<SecurityContext>();
     p.setJWSKeySelector(new JWSVerificationKeySelector<>(RS256, jwks));
     p.setJWSTypeVerifier(new DefaultJOSEObjectTypeVerifier<>(Set.of(JOSEObjectType.JWT, AT_JWT)));
-    p.setJWTClaimsSetVerifier(new DefaultJWTClaimsVerifier<>(
+    var claimsVerifier = new DefaultJWTClaimsVerifier<SecurityContext>(
         Set.of(audience),
         new JWTClaimsSet.Builder().issuer(issuer).build(),
         Set.of("sub", "exp"),
-        Set.of()));
+        Set.of());
+    // Pin the allowed clock skew explicitly (AGENTS.md: keep security-relevant behavior in code,
+    // not delegated to a library default a Nimbus/Spring bump could silently change). 60s matches
+    // Nimbus's current default, so behavior is unchanged — this locks it in.
+    claimsVerifier.setMaxClockSkew(60);
+    p.setJWTClaimsSetVerifier(claimsVerifier);
     this.processor = p;
     this.rolesClaimPath = splitPath(rolesClaimPath);
   }
@@ -190,10 +195,14 @@ public final class CommerceJwtValidator implements TokenValidator {
       return Set.of();
     }
     Object node = claims.getClaims().get(rolesClaimPath.get(0));
-    for (int i = 1; i < rolesClaimPath.size() && node instanceof Map<?, ?> map; i++) {
-      node = map.get(rolesClaimPath.get(i));
+    int depth = 1;
+    for (; depth < rolesClaimPath.size() && node instanceof Map<?, ?> map; depth++) {
+      node = map.get(rolesClaimPath.get(depth));
     }
-    if (!(node instanceof List<?> list)) {
+    // Only accept roles when the ENTIRE path was walked. If the loop stopped early because a
+    // non-final segment was not a Map (e.g. a prefix segment that is itself a JSON array), the
+    // terminal segment was never consumed — deny rather than promote the prefix node's strings.
+    if (depth < rolesClaimPath.size() || !(node instanceof List<?> list)) {
       return Set.of();
     }
     Set<String> roles = new LinkedHashSet<>();

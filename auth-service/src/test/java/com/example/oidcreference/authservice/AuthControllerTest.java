@@ -572,6 +572,43 @@ class AuthControllerTest {
   }
 
   @Test
+  void callbackCollapsesBackslashSavedRequestToRoot() throws Exception {
+    // A literal backslash in the saved request can be normalised by the
+    // browser to '/' in the Location header ('/\\evil' -> '//evil'), crossing
+    // the origin. normalizeSavedRequest must collapse it to "/".
+    String state = "state-backslash-saved-request";
+    storeTransaction(state, "/\\evil.example/path");
+
+    MvcResult callback = mockMvc.perform(get("/auth/callback/idp")
+            .param("code", "code-1")
+            .param("state", state)
+            .cookie(txCookie(state)))
+        .andExpect(status().isFound())
+        .andExpect(header().string(HttpHeaders.LOCATION, "/"))
+        .andReturn();
+
+    assertThat(callback.getResponse().getContentAsString()).doesNotContain("evil.example");
+  }
+
+  @Test
+  void callbackCollapsesControlCharSavedRequestToRoot() throws Exception {
+    // A CR/LF in the saved request enables HTTP-response-splitting via the
+    // Location header. normalizeSavedRequest must collapse it to "/".
+    String state = "state-control-char-saved-request";
+    storeTransaction(state, "/api/me\r\nLocation: http://evil.example/");
+
+    MvcResult callback = mockMvc.perform(get("/auth/callback/idp")
+            .param("code", "code-1")
+            .param("state", state)
+            .cookie(txCookie(state)))
+        .andExpect(status().isFound())
+        .andExpect(header().string(HttpHeaders.LOCATION, "/"))
+        .andReturn();
+
+    assertThat(callback.getResponse().getContentAsString()).doesNotContain("evil.example");
+  }
+
+  @Test
   void callbackRejectsCorruptTransactionRecordAsBadRequest() throws Exception {
     String state = "state-corrupt-tx";
     stateStore.put("tx:" + state, "{not-json", Duration.ofMinutes(5));

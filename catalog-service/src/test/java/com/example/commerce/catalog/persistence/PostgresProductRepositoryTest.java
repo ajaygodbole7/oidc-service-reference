@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.test.context.ActiveProfiles;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -143,12 +144,43 @@ class PostgresProductRepositoryTest {
     repository.save(created);
     assertThat(repository.findById(new ProductId("6801HWW0ZZZZZ"))).isPresent();
 
-    repository.save(created.update(
+    // Re-read so the update carries the persisted @Version (the insert stamped it to 0). Re-saving
+    // the original `created` (version still null) would attempt a duplicate INSERT, not an UPDATE.
+    Product loaded = repository.findById(new ProductId("6801HWW0ZZZZZ")).orElseThrow();
+    repository.save(loaded.update(
         new ProductName("Widget v2"), new Money(new BigDecimal("6.00"), "USD"), InventoryStatus.LOW_STOCK));
 
     Product reloaded = repository.findById(new ProductId("6801HWW0ZZZZZ")).orElseThrow();
     assertThat(reloaded.name().value()).isEqualTo("Widget v2");
     assertThat(reloaded.price().amount()).isEqualByComparingTo("6.00");
     assertThat(reloaded.inventoryStatus()).isEqualTo(InventoryStatus.LOW_STOCK);
+  }
+
+  @Test
+  void staleVersionUpdateRaisesOptimisticLockingFailure() {
+    // Insert a dedicated product (this test is not @Transactional, so avoid mutating shared seed
+    // rows). Its id sorts after the seed range, like the other insert tests here.
+    ProductId id = new ProductId("6801HWWLOCK01");
+    repository.save(new Product(
+        id,
+        new Sku("LOCK-1"),
+        new ProductName("Locked"),
+        new Money(new BigDecimal("5.00"), "USD"),
+        InventoryStatus.IN_STOCK,
+        new StoreId("main")));
+
+    // Two merchants load the product at the same persisted version.
+    Product first = repository.findById(id).orElseThrow();
+    Product second = repository.findById(id).orElseThrow();
+    assertThat(first.version()).isEqualTo(second.version());
+
+    // First writer wins: UPDATE ... WHERE version = <v> succeeds and bumps the persisted version.
+    repository.save(first.update(new ProductName("Locked v2"), first.price(), first.inventoryStatus()));
+
+    // Second writer is stale: its WHERE version = <v> now matches zero rows, so Spring Data raises
+    // OptimisticLockingFailureException (the shared handler maps it to 409).
+    assertThatThrownBy(() -> repository.save(
+        second.update(new ProductName("Locked v3"), second.price(), second.inventoryStatus())))
+        .isInstanceOf(OptimisticLockingFailureException.class);
   }
 }

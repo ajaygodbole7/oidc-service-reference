@@ -50,11 +50,16 @@ public final class ServiceJwtValidator {
     var p = new DefaultJWTProcessor<SecurityContext>();
     p.setJWSKeySelector(new JWSVerificationKeySelector<>(RS256, jwks));
     p.setJWSTypeVerifier(new DefaultJOSEObjectTypeVerifier<>(Set.of(JOSEObjectType.JWT, AT_JWT)));
-    p.setJWTClaimsSetVerifier(new DefaultJWTClaimsVerifier<>(
+    var claimsVerifier = new DefaultJWTClaimsVerifier<SecurityContext>(
         Set.of(audience),
         new JWTClaimsSet.Builder().issuer(issuer).build(),
         Set.of("exp"),
-        Set.of()));
+        Set.of());
+    // Pin the allowed clock skew explicitly (AGENTS.md: keep security-relevant behavior in code,
+    // not delegated to a library default a Nimbus/Spring bump could silently change). 60s matches
+    // Nimbus's current default, so behavior is unchanged — this locks it in.
+    claimsVerifier.setMaxClockSkew(60);
+    p.setJWTClaimsSetVerifier(claimsVerifier);
     this.processor = p;
     this.expectedClientId = expectedClientId;
     this.requiredScope = requiredScope;

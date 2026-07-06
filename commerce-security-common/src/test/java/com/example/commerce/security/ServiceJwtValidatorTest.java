@@ -108,6 +108,26 @@ class ServiceJwtValidatorTest {
   }
 
   @Test
+  void accepts_token_expired_within_clock_skew() throws Exception {
+    // 59s in the past is inside the pinned 60s max clock skew -> still accepted.
+    String token = sign(signingKey, JOSEObjectType.JWT,
+        base().claim("azp", EXPECTED_CLIENT)
+            .expirationTime(new Date(System.currentTimeMillis() - 59_000)).build());
+
+    assertThat(validator.validate(token).clientId()).isEqualTo(EXPECTED_CLIENT);
+  }
+
+  @Test
+  void rejects_token_expired_beyond_clock_skew() throws Exception {
+    // 61s in the past is outside the pinned 60s max clock skew -> rejected.
+    String token = sign(signingKey, JOSEObjectType.JWT,
+        base().claim("azp", EXPECTED_CLIENT)
+            .expirationTime(new Date(System.currentTimeMillis() - 61_000)).build());
+
+    assertThatThrownBy(() -> validator.validate(token)).isInstanceOf(InvalidTokenException.class);
+  }
+
+  @Test
   void rejects_bad_signature() throws Exception {
     String token = sign(attackerKey, JOSEObjectType.JWT,
         base().claim("azp", EXPECTED_CLIENT).build());

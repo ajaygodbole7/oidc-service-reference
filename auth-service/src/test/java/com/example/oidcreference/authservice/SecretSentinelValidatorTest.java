@@ -179,6 +179,38 @@ class SecretSentinelValidatorTest {
     // reached here without throwing — local profile must not fail closed
   }
 
+  @Test
+  void allowsHttpIssuer_underExplicitLocalProfile() {
+    // Local dev talks to Keycloak over http://keycloak:8080 on the compose
+    // network — an explicit local profile MUST keep cleartext http allowed.
+    var props = properties("real-secret", REAL_KEY, "https://app.example", "http://keycloak:8080");
+    var env = new MockEnvironment();
+    env.setActiveProfiles("local");
+    new SecretSentinelValidator(props, env).validateOnReady();
+    // reached here without throwing — local dev must not require https to the IdP
+  }
+
+  @Test
+  void refusesToStart_whenIssuerIsHttp_underNonLocalProfile() {
+    // Outside a local profile, an http issuer exposes discovery/JWKS/token
+    // calls to interception — fail closed at boot.
+    var props = properties("real-secret", REAL_KEY, "https://app.example", "http://idp.example");
+    var env = new MockEnvironment();
+    env.setActiveProfiles("prod");
+    assertThatThrownBy(() -> new SecretSentinelValidator(props, env).validateOnReady())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("must use https");
+  }
+
+  @Test
+  void allowsHttpsIssuer_underNonLocalProfile() {
+    var props = properties("real-secret", REAL_KEY, "https://app.example", "https://idp.example");
+    var env = new MockEnvironment();
+    env.setActiveProfiles("prod");
+    new SecretSentinelValidator(props, env).validateOnReady();
+    // reached here without throwing — an https issuer is allowed in any profile
+  }
+
   private static AuthProperties properties(String clientSecret, String cookieKey) {
     // A properly-configured deployment names its public origin; secret-focused
     // tests use a real base-url so they exercise the secret path, not the
@@ -187,6 +219,13 @@ class SecretSentinelValidatorTest {
   }
 
   private static AuthProperties properties(String clientSecret, String cookieKey, String baseUrl) {
+    // Default a valid prod-shaped issuer (https) so secret/base-url-focused
+    // tests exercise those guards, not the separate https-issuer guard.
+    return properties(clientSecret, cookieKey, baseUrl, "https://idp.example");
+  }
+
+  private static AuthProperties properties(
+      String clientSecret, String cookieKey, String baseUrl, String issuerUri) {
     return new AuthProperties(
         "idp",
         baseUrl,                                  // base-url
@@ -194,7 +233,7 @@ class SecretSentinelValidatorTest {
         Duration.ofSeconds(1800),
         Duration.ofSeconds(28800),
         null,                                     // max-refresh-token-age (unset)
-        URI.create("http://idp.example"),
+        URI.create(issuerUri),
         null,
         null,
         null,

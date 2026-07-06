@@ -1,6 +1,7 @@
 package com.example.oidcreference.authservice;
 
 import jakarta.annotation.PostConstruct;
+import java.net.URI;
 import java.util.Base64;
 import java.util.List;
 import org.slf4j.Logger;
@@ -86,6 +87,19 @@ class SecretSentinelValidator {
               + "decision are derived from spoofable X-Forwarded-* headers.");
     }
 
+    // IdP transport security. Discovery, JWKS, and the code/refresh token
+    // exchange all resolve from the configured issuer URI; over cleartext http
+    // a network attacker can serve forged JWKS or intercept tokens. Local dev
+    // talks to Keycloak over http://keycloak:8080 on the compose network, so
+    // http is allowed under an explicit local profile only — any non-local
+    // profile MUST use https. Fail closed at boot.
+    if (!isLocalProfile() && !isHttps(props.issuerUri())) {
+      throw new IllegalStateException(
+          "OIDC_ISSUER_URI must use https outside a local profile; the configured "
+              + "issuer '" + props.issuerUri() + "' uses cleartext http, exposing "
+              + "discovery/JWKS/token calls to interception. Set an https issuer URI.");
+    }
+
     boolean clientSecretIsSentinel = containsSentinel(props.clientSecret());
     boolean cookieKeyIsSentinel = isDevCookieKey(props.cookieSigningKey());
     boolean cookieKeyTooShort = isCookieKeyTooShort(props.cookieSigningKey());
@@ -140,6 +154,10 @@ class SecretSentinelValidator {
 
   private static boolean isBlank(String value) {
     return value == null || value.isBlank();
+  }
+
+  private static boolean isHttps(URI uri) {
+    return uri != null && "https".equalsIgnoreCase(uri.getScheme());
   }
 
   private static boolean containsSentinel(String value) {

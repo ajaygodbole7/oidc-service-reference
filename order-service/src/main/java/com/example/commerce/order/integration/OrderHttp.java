@@ -1,7 +1,8 @@
 package com.example.commerce.order.integration;
 
+import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.time.Duration;
-import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
@@ -29,10 +30,21 @@ public final class OrderHttp {
   }
 
   private static RestClient client(Duration connectTimeout, Duration readTimeout) {
-    SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+    // Never follow redirects on S2S calls: the authorize GET carries Authorization: Bearer
+    // <service-token> and the token POST carries client_secret, so a hijacked/hostile upstream 302
+    // must not be allowed to re-send the credential to an attacker-controlled host.
+    // SimpleClientHttpRequestFactory exposes no redirect switch, so disable it on the underlying
+    // HttpURLConnection via the prepareConnection hook.
+    SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory() {
+      @Override
+      protected void prepareConnection(HttpURLConnection connection, String httpMethod)
+          throws IOException {
+        super.prepareConnection(connection, httpMethod);
+        connection.setInstanceFollowRedirects(false);
+      }
+    };
     factory.setConnectTimeout(connectTimeout);
     factory.setReadTimeout(readTimeout);
-    ClientHttpRequestFactory requestFactory = factory;
-    return RestClient.builder().requestFactory(requestFactory).build();
+    return RestClient.builder().requestFactory(factory).build();
   }
 }

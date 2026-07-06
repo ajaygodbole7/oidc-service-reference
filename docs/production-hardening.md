@@ -192,3 +192,53 @@ Keycloak `realm_access.roles` (see [authorization-model.md](authorization-model.
 specifics stay in configuration, so a deployment on Cognito, Entra, Okta, or Auth0 is a
 scope-profile and claim-path config change, not a code change. Where it plugs in: the JWT
 validator chain and the configured claim path; no service code branches on the provider brand.
+
+## Per-route rate limiting and base-image digest pins
+
+Two items are called out concretely here because the seam for each already exists in the running
+reference and each is a config-only change left as a documented follow-up (they were not applied
+inline because meaningful values cannot be chosen or resolved safely in the offline build
+environment these fixes were made in).
+
+### Rate limiting on the business and anonymous-catalog routes
+
+Today only the `/auth/*` front-door routes carry an APISIX `limit-req` plugin (`auth-login`,
+`auth-callback`, `auth-step-up` in `api-gateway/apisix.yaml.template`). The business `/api/**`
+routes — cart add, catalog write, order checkout — and the anonymous catalog `GET` list/detail
+routes have no request-rate limit, so a single client can drive them as fast as the services
+accept.
+
+A production deployment adds a `limit-req` (or `limit-count`) plugin per route: keyed by
+`remote_addr` on the anonymous catalog routes and by session/subject on the authenticated ones,
+with rates tuned to each endpoint's cost (a checkout is heavier than a catalog read). It is left
+as a documented follow-up rather than baked in because meaningful limits are load- and
+deployment-specific, and the reference's point is the three-gate ladder, not throughput policy.
+Where it plugs in: each business/anonymous route in the APISIX route table, attached with the
+same plugin shape the existing `/auth/*` limiters already use.
+
+### Base-image digest pinning
+
+The five service Dockerfiles use floating tags — `FROM eclipse-temurin:26-jdk-jammy` (build) and
+`FROM eclipse-temurin:26-jre-jammy` (runtime) — which resolve to whatever the tag points at
+during the build, violating the repo's exact-pin policy (this is the base-image half of the
+*Supply-chain pinning* section above). A tag can be re-pointed upstream, so two builds of the same
+Dockerfile are not guaranteed to use the same base image.
+
+Pin each base image to an immutable digest. Obtain the current digest with:
+
+```sh
+docker buildx imagetools inspect eclipse-temurin:26-jdk-jammy --format '{{.Manifest.Digest}}'
+docker buildx imagetools inspect eclipse-temurin:26-jre-jammy --format '{{.Manifest.Digest}}'
+```
+
+then pin the `FROM` lines to the returned digest:
+
+```dockerfile
+FROM eclipse-temurin:26-jdk-jammy@sha256:<digest> AS build
+FROM eclipse-temurin:26-jre-jammy@sha256:<digest>
+```
+
+Where it plugs in: the two `FROM` lines in each of the five service Dockerfiles. It is left as a
+documented follow-up rather than applied now because the digest cannot be fetched in the offline
+build environment; pinning is a one-line change per `FROM` once the digests are resolved, and each
+subsequent base bump then becomes its own verified change.

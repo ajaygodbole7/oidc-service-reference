@@ -49,6 +49,22 @@ record SessionRecord(
         claims);
   }
 
+  // Override toString so token material never lands in heap dumps,
+  // exception messages, or accidental log lines. Record accessors are
+  // still public — callers that want a token must ask by name.
+  @Override
+  public String toString() {
+    return "SessionRecord[accessToken=<redacted>"
+        + ", refreshToken=<redacted>"
+        + ", idToken=<redacted>"
+        + ", expiresAt=" + expiresAt
+        + ", refreshExpiresAt=" + refreshExpiresAt
+        + ", createdAt=" + createdAt
+        + ", absoluteExpiresAt=" + absoluteExpiresAt
+        + ", refreshMintedAt=" + refreshMintedAt
+        + ", claims=" + claims + ']';
+  }
+
   /**
    * @param refreshWindow how far before {@link #expiresAt} a refresh should
    *     be triggered; configured via {@code app.session-refresh-window}.

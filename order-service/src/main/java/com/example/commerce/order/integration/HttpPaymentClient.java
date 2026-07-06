@@ -68,7 +68,11 @@ public final class HttpPaymentClient implements PaymentClient {
       response = http.post()
           .uri(authorizeUri)
           .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
-          .header("Idempotency-Key", command.idempotencyKey().value())
+          // Dedup payment on the server-minted, unforgeable orderId — 1:1 with this confirmed
+          // checkout attempt and stable across retries — NOT the end-user-chosen idempotency key.
+          // Payment's dedup is a single global fingerprint, so forwarding the user's key would let
+          // two users collide on the same string and DoS the second user's legitimate checkout.
+          .header("Idempotency-Key", command.orderId().value())
           .contentType(MediaType.APPLICATION_JSON)
           .body(new PaymentAuthorizeRequest(
               command.orderId().value(),

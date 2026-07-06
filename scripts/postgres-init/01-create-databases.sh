@@ -39,6 +39,19 @@ CREATE DATABASE cart_db OWNER :"cart_user";
 CREATE DATABASE order_db OWNER :"order_user";
 CREATE DATABASE payment_db OWNER :"payment_user";
 
+-- Deny cross-service database reachability: Postgres grants CONNECT to PUBLIC by
+-- default, so any service login could connect to another service's database.
+-- Revoke that implicit grant and re-grant CONNECT only to each database's owning
+-- role, so a service can reach only its own database.
+REVOKE CONNECT ON DATABASE catalog_db FROM PUBLIC;
+GRANT CONNECT ON DATABASE catalog_db TO :"catalog_user";
+REVOKE CONNECT ON DATABASE cart_db FROM PUBLIC;
+GRANT CONNECT ON DATABASE cart_db TO :"cart_user";
+REVOKE CONNECT ON DATABASE order_db FROM PUBLIC;
+GRANT CONNECT ON DATABASE order_db TO :"order_user";
+REVOKE CONNECT ON DATABASE payment_db FROM PUBLIC;
+GRANT CONNECT ON DATABASE payment_db TO :"payment_user";
+
 \connect catalog_db
 GRANT ALL ON SCHEMA public TO :"catalog_user";
 

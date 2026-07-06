@@ -141,6 +141,8 @@ local IDENTITY_HEADERS = {
   ["x-authenticated-user"]            = true,
   ["x-forwarded-access-token"]        = true,
   ["x-id-token"]                      = true,
+  ["x-user-sub"]                      = true,   -- this app's server-set subject header
+  ["x-user-id"]                       = true,   -- this app's server-set user-id header
 }
 
 -- Parse a Cookie header value into { name = value, ... }. We do this
@@ -849,6 +851,16 @@ function _M.access(conf, ctx)
   for header_name, _ in pairs(IDENTITY_HEADERS) do
     -- Strip client-supplied identity headers before proxying (defense in depth).
     core.request.set_header(ctx, header_name, nil)
+  end
+  -- IDENTITY_HEADERS is exact-match; this app's own identity headers use the
+  -- x-commerce-* prefix, so also strip any inbound header under that prefix. Same
+  -- defense-in-depth rationale: the RS must never receive a client-asserted identity
+  -- header, whatever its exact name.
+  for header_name, _ in pairs(core.request.headers(ctx)) do
+    if type(header_name) == "string"
+       and header_name:lower():find("x-commerce-", 1, true) == 1 then
+      core.request.set_header(ctx, header_name, nil)
+    end
   end
   core.request.set_header(ctx, "X-Trace-Id", trace_id)
   core.request.set_header(ctx, "Authorization", "Bearer " .. access_token)

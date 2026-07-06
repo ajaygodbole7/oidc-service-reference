@@ -2,6 +2,8 @@ package com.example.commerce.web.pagination;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -23,6 +25,27 @@ class CursorPaginatorTest {
     assertThat(CursorPaginator.decodeCursor("")).isNull();
     assertThat(CursorPaginator.decodeCursor("   ")).isNull();
     assertThat(CursorPaginator.decodeCursor("!!!not base64!!!")).isNull();
+  }
+
+  @Test
+  void decode_rejectsHostileDecodedPayloads() {
+    // A cursor is a keyset boundary id one hop from a WHERE id > :cursor bind. Valid base64 whose
+    // decoded bytes are not a plausible id — control chars, non-ASCII, over-long, or printable
+    // punctuation like a SQL fragment — decodes to null (first page) rather than flowing on as an
+    // arbitrary-bytes carrier.
+    String controlChars = encode("id\n; DROP TABLE orders");
+    String nonAscii = encode("idé");
+    String overLong = encode("a".repeat(65));
+    String sqlFragment = encode("' OR 1=1--"); // printable ASCII, no control chars, still not an id
+
+    assertThat(CursorPaginator.decodeCursor(controlChars)).isNull();
+    assertThat(CursorPaginator.decodeCursor(nonAscii)).isNull();
+    assertThat(CursorPaginator.decodeCursor(overLong)).isNull();
+    assertThat(CursorPaginator.decodeCursor(sqlFragment)).isNull();
+  }
+
+  private static String encode(String raw) {
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
   }
 
   @Test

@@ -21,6 +21,11 @@ import org.jspecify.annotations.Nullable;
  */
 public final class CursorPaginator {
 
+  // A cursor carries a keyset boundary id, one hop from a WHERE id > :cursor bind. Ids are not all
+  // TSIDs — services also key on short business ids — so we cannot pin the strict TSID shape;
+  // instead decodeCursor caps length and rejects non-printable-ASCII payloads as hostile.
+  private static final int MAX_CURSOR_ID_LENGTH = 64;
+
   private final int defaultPageSize;
   private final int maxPageSize;
 
@@ -63,17 +68,43 @@ public final class CursorPaginator {
     return Base64.getUrlEncoder().withoutPadding().encodeToString(id.getBytes(StandardCharsets.UTF_8));
   }
 
-  /** Inverse of {@link #encodeCursor}; a blank or malformed cursor decodes to null (first page). */
+  /**
+   * Inverse of {@link #encodeCursor}; a blank, malformed, or hostile cursor decodes to null (first
+   * page). "Hostile" is a decoded payload that is over-long or carries non-printable-ASCII bytes —
+   * clearly not an id, and unwanted one hop from a keyset bind.
+   */
   public static @Nullable String decodeCursor(@Nullable String cursor) {
     if (cursor == null || cursor.isBlank()) {
       return null;
     }
     try {
       String decoded = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
-      return decoded.isBlank() ? null : decoded;
+      return isSafeCursorId(decoded) ? decoded : null;
     } catch (IllegalArgumentException malformed) {
       return null;
     }
+  }
+
+  // A decoded cursor must look like an id: non-blank, within a sane length cap, and drawn only from
+  // the identifier charset [A-Za-z0-9_:-]. This covers TSIDs (Crockford base32) and the short
+  // business ids services also key on, while rejecting control chars, non-ASCII bytes, over-long
+  // payloads, AND printable punctuation like quotes/spaces/semicolons — so a decoded SQL fragment
+  // (e.g. "' OR 1=1--") never survives as a keyset value. Not pinned to the strict TSID shape,
+  // which would wrongly drop the valid hyphenated ids some list endpoints use.
+  private static boolean isSafeCursorId(String decoded) {
+    if (decoded.isBlank() || decoded.length() > MAX_CURSOR_ID_LENGTH) {
+      return false;
+    }
+    for (int i = 0; i < decoded.length(); i++) {
+      char c = decoded.charAt(i);
+      boolean allowed =
+          (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+              || c == '-' || c == '_' || c == ':';
+      if (!allowed) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

@@ -97,4 +97,37 @@ class SecretSentinelGuardTest {
     new SecretSentinelGuard(env).validateOnStartup();
     assertThat(out.getOut()).doesNotContain("local-dev sentinel");
   }
+
+  @Test
+  void allowsHttpJwksUnderLocalProfile() {
+    // Local dev validates tokens against Keycloak over http://keycloak:8080 on the compose
+    // network, so an explicit local profile must keep the http jwks-uri allowed.
+    var env = new MockEnvironment();
+    env.setActiveProfiles("local");
+    env.setProperty(
+        "order.oidc.jwks-uri",
+        "http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/certs");
+    env.setProperty("spring.datasource.password", "real-password");
+    env.setProperty("order.payment.client-secret", "real-secret");
+    env.setProperty("order.cart.client-secret", "real-secret");
+    // Reaching here without throwing is the assertion: local profile keeps http jwks allowed.
+    new SecretSentinelGuard(env).validateOnStartup();
+  }
+
+  @Test
+  void refusesToStart_whenJwksUriIsHttpUnderNonLocalProfile() {
+    // Outside a local profile the JWKS endpoint must be https so the token-validation key set is
+    // never fetched over a tamperable plaintext connection.
+    var env = new MockEnvironment();
+    env.setActiveProfiles("staging");
+    env.setProperty(
+        "order.oidc.jwks-uri",
+        "http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/certs");
+    env.setProperty("spring.datasource.password", "real-password");
+    env.setProperty("order.payment.client-secret", "real-secret");
+    env.setProperty("order.cart.client-secret", "real-secret");
+    assertThatThrownBy(() -> new SecretSentinelGuard(env).validateOnStartup())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("ORDER_OIDC_JWKS_URI");
+  }
 }

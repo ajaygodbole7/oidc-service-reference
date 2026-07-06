@@ -34,6 +34,18 @@ grep -A4 -F "id: api-catalog-update" "$apisix_yaml" | grep -F -q "methods: [PUT]
 grep -A8 -F "id: api-order-cancel" "$apisix_yaml" | grep -F -q '["uri", "~~", "^/api/orders/[^/]+/cancel$"]' \
   || fail "$apisix_yaml order cancel route must use a vars regex instead of a mid-path wildcard"
 
+# Anonymous catalog GET routes skip bff-session, so its inbound identity-header
+# scrub never runs — they must instead carry a proxy-rewrite that removes the
+# client-supplied Authorization header (plus the identity-header set).
+for route in api-catalog-list api-catalog-detail; do
+  grep -A6 -F "id: $route" "$apisix_yaml" | grep -F -q "proxy-rewrite" \
+    || fail "$apisix_yaml $route must scrub client headers via proxy-rewrite"
+done
+grep -A30 -F "id: api-catalog-list" "$apisix_yaml" | grep -F -q "remove:" \
+  || fail "$apisix_yaml catalog proxy-rewrite must declare a headers.remove list"
+grep -A30 -F "id: api-catalog-list" "$apisix_yaml" | grep -F -q "Authorization" \
+  || fail "$apisix_yaml catalog proxy-rewrite must remove the Authorization header"
+
 sh api-gateway/tests/test-lua-unit.sh || fail "Lua unit/parity tests failed"
 
 DEV_GW='LOCAL_DEV_GATEWAY_CLIENT_SECRET__CHANGE_BEFORE_DEPLOY'

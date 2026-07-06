@@ -270,7 +270,7 @@ services:
       CSRF_SIGNING_KEY: ${CSRF_SIGNING_KEY:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
       GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:-LOCAL_DEV_GATEWAY_CLIENT_SECRET__CHANGE_BEFORE_DEPLOY}
     volumes:
-      - ./api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml
+      - ./api-gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ./api-gateway/apisix.yaml.local:/usr/local/apisix/conf/apisix.yaml:ro
       - ./api-gateway/plugins/bff-session.lua:/usr/local/apisix/apisix/plugins/bff-session.lua:ro
     ports:

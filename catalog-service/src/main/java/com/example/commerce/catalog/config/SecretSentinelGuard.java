@@ -20,6 +20,11 @@ import org.springframework.stereotype.Component;
  * The check runs at bean initialization ({@link PostConstruct}) so it aborts before the
  * embedded web server begins accepting traffic — not after, the way an ApplicationReadyEvent
  * listener would. This mirrors auth-service's SecretSentinelValidator for the domain tier.
+ *
+ * <p>The same guard also rejects a non-https JWKS URI outside a local profile: the signing-key
+ * endpoint {@code CommerceJwtValidator} polls must not be fetched over http in a real deployment
+ * (a MITM there forges tokens). Local profiles keep http (the compose network's
+ * {@code http://keycloak:8080}).
  */
 @Component
 class SecretSentinelGuard {
@@ -33,6 +38,18 @@ class SecretSentinelGuard {
 
   @PostConstruct
   void validateOnStartup() {
+    // Fail-closed: outside a local profile the JWKS URI CommerceJwtValidator fetches signing keys
+    // from must be https — an http URI is a MITM vector for forged tokens. Local dev fetches from
+    // http://keycloak:8080 over the compose network, so http stays allowed under a local profile.
+    String jwksUri = env.getProperty("catalog.oidc.jwks-uri");
+    if (!SecretSentinel.isLocalProfile(env.getActiveProfiles())
+        && jwksUri != null
+        && !jwksUri.regionMatches(true, 0, "https://", 0, 8)) {
+      throw new IllegalStateException(
+          "Refusing to fetch JWKS over a non-https URI outside a local profile. "
+              + "Set CATALOG_OIDC_JWKS_URI to an https URL.");
+    }
+
     String datasourcePassword = env.getProperty("spring.datasource.password");
 
     boolean datasourceIsSentinel = SecretSentinel.containsSentinel(datasourcePassword);

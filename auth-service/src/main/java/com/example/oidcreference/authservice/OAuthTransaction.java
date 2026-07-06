@@ -39,4 +39,17 @@ record OAuthTransaction(
   boolean isStepUp() {
     return Boolean.TRUE.equals(stepUp);
   }
+
+  // Override toString so the PKCE verifier and nonce never land in heap
+  // dumps, exception messages, or accidental log lines. Record accessors
+  // are still public — callers that want them must ask by name.
+  @Override
+  public String toString() {
+    return "OAuthTransaction[verifier=<redacted>"
+        + ", nonce=<redacted>"
+        + ", savedRequest=" + savedRequest
+        + ", createdAt=" + createdAt
+        + ", txCookieHash=" + txCookieHash
+        + ", stepUp=" + stepUp + ']';
+  }
 }

@@ -52,7 +52,9 @@ class HttpPaymentClientTest {
     server.expect(requestTo(AUTHORIZE_URI))
         .andExpect(method(HttpMethod.POST))
         .andExpect(header("Authorization", "Bearer s2s-token"))
-        .andExpect(header("Idempotency-Key", "idem-1"))
+        // Payment is deduped on the server-minted orderId ("order-1"), NOT the user's key ("idem-1"),
+        // so two users reusing the same idempotency key string can never collide on payment.
+        .andExpect(header("Idempotency-Key", "order-1"))
         .andExpect(jsonPath("$.orderId").value("order-1"))
         .andExpect(jsonPath("$.userSub").value("alice"))
         .andExpect(jsonPath("$.amount").value(12.50))

@@ -21,6 +21,11 @@ import org.springframework.stereotype.Component;
  * The check runs at bean initialization ({@link PostConstruct}) so it aborts before the
  * embedded web server begins accepting traffic — not after, the way an ApplicationReadyEvent
  * listener would. This mirrors auth-service's SecretSentinelValidator for the domain tier.
+ *
+ * <p>The same fail-closed rule guards the OIDC {@code jwks-uri}: outside an explicit local profile a
+ * non-HTTPS JWKS endpoint aborts boot. The service-token validator fetches this key set over the
+ * network to validate every inbound S2S token, so plaintext http exposes it to on-path tampering.
+ * Local profiles keep the compose-network {@code http://keycloak:8080} endpoint allowed.
  */
 @Component
 class SecretSentinelGuard {
@@ -34,6 +39,8 @@ class SecretSentinelGuard {
 
   @PostConstruct
   void validateOnStartup() {
+    requireHttpsJwksOutsideLocalProfile();
+
     String datasourcePassword = env.getProperty("spring.datasource.password");
 
     if (!SecretSentinel.containsSentinel(datasourcePassword)) {
@@ -50,5 +57,23 @@ class SecretSentinelGuard {
     }
 
     log.warn("PAYMENT_DATASOURCE_PASSWORD is the local-dev sentinel — replace before any non-local deploy.");
+  }
+
+  /**
+   * Fail closed on a plaintext-http JWKS endpoint outside an explicit local profile. The service-token
+   * validator fetches this key set over the network for every inbound S2S token, so http:// exposes it
+   * to on-path tampering. Local dev talks to Keycloak over {@code http://keycloak:8080}, so a local
+   * profile keeps http allowed.
+   */
+  private void requireHttpsJwksOutsideLocalProfile() {
+    if (SecretSentinel.isLocalProfile(env.getActiveProfiles())) {
+      return;
+    }
+    String jwksUri = env.getProperty("payment.oidc.jwks-uri", "");
+    if (!jwksUri.isBlank() && !jwksUri.regionMatches(true, 0, "https://", 0, 8)) {
+      throw new IllegalStateException(
+          "Refusing to fetch JWKS over a non-HTTPS URL (" + jwksUri + ") outside a local profile. "
+              + "Set PAYMENT_OIDC_JWKS_URI to an https:// URL.");
+    }
   }
 }

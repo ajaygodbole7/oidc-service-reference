@@ -146,6 +146,36 @@ class CommerceJwtValidatorTest {
   }
 
   @Test
+  void array_valued_prefix_segment_does_not_leak_roles() throws Exception {
+    // Path is realm_access.roles (2 segments) but realm_access is itself a JSON array of strings.
+    // The prefix segment must NOT have its strings promoted: the full path was never consumed, so
+    // the terminal roles array is absent and no authorities are added (fail-safe, not fail-open).
+    JWTClaimsSet claims = base()
+        .claim("realm_access", List.of("catalog:write", "admin"))
+        .build();
+    CommercePrincipal principal = validator.validate(sign(signingKey, JOSEObjectType.JWT, claims));
+
+    assertThat(principal.hasScope("catalog:write")).isFalse();
+    assertThat(principal.scopes()).containsExactlyInAnyOrder("cart:read", "cart:write");
+  }
+
+  @Test
+  void accepts_token_expired_within_clock_skew() throws Exception {
+    // 59s in the past is inside the pinned 60s max clock skew -> still accepted.
+    String token = sign(signingKey, JOSEObjectType.JWT,
+        base().expirationTime(new Date(System.currentTimeMillis() - 59_000)).build());
+    assertThat(validator.validate(token).subject()).isEqualTo("alice");
+  }
+
+  @Test
+  void rejects_token_expired_beyond_clock_skew() throws Exception {
+    // 61s in the past is outside the pinned 60s max clock skew -> rejected.
+    String token = sign(signingKey, JOSEObjectType.JWT,
+        base().expirationTime(new Date(System.currentTimeMillis() - 61_000)).build());
+    assertThatThrownBy(() -> validator.validate(token)).isInstanceOf(InvalidTokenException.class);
+  }
+
+  @Test
   void blank_roles_claim_path_yields_no_extra_authorities() throws Exception {
     // Fail-safe: a disabled path never contributes authorities, even if the claim is present.
     CommerceJwtValidator noRoles = new CommerceJwtValidator(ISSUER, AUDIENCE, jwks, "  ");
