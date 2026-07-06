@@ -69,8 +69,10 @@ class SecretSentinelGuard {
     if (SecretSentinel.isLocalProfile(env.getActiveProfiles())) {
       return;
     }
-    String jwksUri = env.getProperty("payment.oidc.jwks-uri", "");
-    if (!jwksUri.isBlank() && !jwksUri.regionMatches(true, 0, "https://", 0, 8)) {
+    // Match cart/catalog: a configured (non-null) jwks-uri that is not https fails closed, including
+    // an empty string. Only an entirely unset property is skipped.
+    String jwksUri = env.getProperty("payment.oidc.jwks-uri");
+    if (jwksUri != null && !jwksUri.regionMatches(true, 0, "https://", 0, 8)) {
       throw new IllegalStateException(
           "Refusing to fetch JWKS over a non-HTTPS URL (" + jwksUri + ") outside a local profile. "
               + "Set PAYMENT_OIDC_JWKS_URI to an https:// URL.");

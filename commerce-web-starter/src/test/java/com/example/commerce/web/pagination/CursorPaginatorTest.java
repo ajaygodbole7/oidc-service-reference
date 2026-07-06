@@ -1,6 +1,7 @@
 package com.example.commerce.web.pagination;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -17,6 +18,20 @@ class CursorPaginatorTest {
     String cursor = CursorPaginator.encodeCursor(id);
     assertThat(cursor).isNotNull().isNotEqualTo(id); // opaque, not the raw id
     assertThat(CursorPaginator.decodeCursor(cursor)).isEqualTo(id);
+  }
+
+  @Test
+  void encode_isSymmetricWithDecode_forEveryCursorSafeId() {
+    // encode/decode must round-trip for every id the system mints. A non-cursor-safe id is an
+    // id-scheme bug (not user input): encode fails loud rather than emitting a nextCursor that
+    // decodeCursor would silently reject, which would strand the client on page 1.
+    assertThatThrownBy(() -> CursorPaginator.encodeCursor("id with spaces"))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> CursorPaginator.encodeCursor("a".repeat(65)))
+        .isInstanceOf(IllegalStateException.class);
+    // A safe id encodes to a cursor decode accepts (the round-trip contract holds).
+    String cursor = CursorPaginator.encodeCursor("6801HWW000000");
+    assertThat(CursorPaginator.decodeCursor(cursor)).isEqualTo("6801HWW000000");
   }
 
   @Test

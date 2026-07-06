@@ -60,10 +60,22 @@ public final class CursorPaginator {
     return Math.min(requested, maxPageSize);
   }
 
-  /** base64url(no-padding) of the id; null/blank id yields null. */
+  /**
+   * base64url(no-padding) of the id; null/blank id yields null. The id MUST satisfy the same
+   * cursor-safe contract that {@link #decodeCursor} enforces (identifier charset, length cap), so
+   * encode/decode round-trip for every id this system mints (all server-side TSIDs qualify). A
+   * non-conforming id is a server-side id-scheme bug, not user input: fail loud here rather than
+   * emit a {@code nextCursor} that {@code decodeCursor} would silently reject (stranding the client
+   * on page 1).
+   */
   public static @Nullable String encodeCursor(@Nullable String id) {
     if (id == null || id.isBlank()) {
       return null;
+    }
+    if (!isSafeCursorId(id)) {
+      throw new IllegalStateException(
+          "cursor id is not cursor-safe (expected identifier charset [A-Za-z0-9_:-], length <= "
+              + MAX_CURSOR_ID_LENGTH + "); this is an id-scheme bug, not user input");
     }
     return Base64.getUrlEncoder().withoutPadding().encodeToString(id.getBytes(StandardCharsets.UTF_8));
   }

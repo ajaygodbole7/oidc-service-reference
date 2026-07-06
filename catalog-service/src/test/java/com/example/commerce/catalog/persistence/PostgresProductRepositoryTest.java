@@ -133,6 +133,26 @@ class PostgresProductRepositoryTest {
   }
 
   @Test
+  void saveReturnsTheStampedVersion() {
+    Product created = new Product(
+        new ProductId("6801HWW0YYYYY"),
+        new Sku("WID-STAMP"),
+        new ProductName("Stamped"),
+        new Money(new BigDecimal("5.00"), "USD"),
+        InventoryStatus.IN_STOCK,
+        new StoreId("main"));
+
+    // The insert stamps @Version to 0; save must return that, not the null-version input product.
+    Product inserted = repository.save(created);
+    assertThat(inserted.version()).isEqualTo(0L);
+
+    // The update bumps the version; save must return the bumped value.
+    Product updated = repository.save(inserted.update(
+        new ProductName("Stamped v2"), inserted.price(), inserted.inventoryStatus()));
+    assertThat(updated.version()).isEqualTo(1L);
+  }
+
+  @Test
   void insertsThenUpdatesByAssignedId() {
     Product created = new Product(
         new ProductId("6801HWW0ZZZZZ"),

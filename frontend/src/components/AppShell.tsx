@@ -1,5 +1,6 @@
 import { useActionState, useMemo } from "react";
 import { Link, Outlet } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { loginHref, signOut } from "@/auth";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -11,6 +12,7 @@ import { useCart, useMe } from "@/lib/queries";
 // authenticated Sign out button. No token state lives here; useMe() reads the
 // browser-safe /auth/me projection.
 export function AppShell() {
+  const queryClient = useQueryClient();
   const me = useMe();
   const user = me.data ?? null;
 
@@ -31,6 +33,11 @@ export function AppShell() {
   // hand-rolled state. signOut() ends in a top-level navigation, so the Action
   // returns no state — null is the initial and only state.
   const [, submitSignOut, isSigningOut] = useActionState<null>(async () => {
+    // Drop every cached read model (cart, orders, /auth/me) as part of logout so a
+    // second user signing in on the same browser can never transiently read the first
+    // user's data. This makes cross-user isolation by design, not merely a side effect of
+    // signOut()'s full-page navigation.
+    queryClient.clear();
     await signOut();
     return null;
   }, null);

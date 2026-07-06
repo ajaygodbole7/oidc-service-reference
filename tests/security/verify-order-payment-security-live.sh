@@ -57,18 +57,42 @@ wait_service_healthy() {
   done
 }
 
-payment_authorization_count() {
+# Resolve the server-minted order id for a user checkout Idempotency-Key from order-service's
+# claim table. Payment authorizations are keyed by that order id (order-service sends the
+# unforgeable orderId as the payment Idempotency-Key, not the caller's key), so this is the join
+# from a caller key the harness controls to the payment row it must count.
+order_id_for_key() {
   key="$1"
   sql_key="$(printf '%s' "$key" | sed "s/'/''/g")"
+  docker compose exec -T postgres psql -U "${POSTGRES_USER:-commerce}" -d order_db -t -A \
+    -c "SELECT order_id FROM order_idempotency WHERE idempotency_key = '$sql_key'" 2>/dev/null \
+    | tr -d '[:space:]'
+}
+
+payment_authorization_count() {
+  key="$1"
+  order_id="$(order_id_for_key "$key")"
+  if [ -z "$order_id" ]; then
+    printf '0'
+    return
+  fi
+  sql_order_id="$(printf '%s' "$order_id" | sed "s/'/''/g")"
   docker compose exec -T postgres psql -U "${POSTGRES_USER:-commerce}" -d payment_db -t -A \
-    -c "SELECT count(*) FROM payment_authorizations WHERE idempotency_key = '$sql_key'" 2>/dev/null \
+    -c "SELECT count(*) FROM payment_authorizations WHERE order_id = '$sql_order_id'" 2>/dev/null \
     | tr -dc '0-9'
 }
 
 clear_harness_payment_rows() {
   sql_run_id="$(printf '%s' "$ORDER_PAYMENT_HARNESS_RUN_ID" | sed "s/'/''/g")"
+  # Payment rows are keyed by order id, so target them via this run's orders. order_db and
+  # payment_db are separate databases (and now separate roles), so resolve the run's order ids
+  # first, then delete the matching payment rows — a single quoted IN-list, no dblink dependency.
+  order_ids="$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-commerce}" -d order_db -t -A \
+    -c "SELECT string_agg(quote_literal(order_id), ',') FROM order_idempotency
+        WHERE idempotency_key LIKE '${sql_run_id}-%'" 2>/dev/null | tr -d '[:space:]')"
+  [ -n "$order_ids" ] || return 0
   docker compose exec -T postgres psql -U "${POSTGRES_USER:-commerce}" -d payment_db \
-    -c "DELETE FROM payment_authorizations WHERE idempotency_key LIKE '${sql_run_id}-%'" \
+    -c "DELETE FROM payment_authorizations WHERE order_id IN ($order_ids)" \
     >/dev/null 2>&1 || true
 }
 

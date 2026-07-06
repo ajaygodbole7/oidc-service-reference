@@ -61,9 +61,12 @@ public final class PostgresProductRepository implements ProductRepository {
   @Override
   public Product save(Product product) {
     // @Version drives insert (null) vs update (WHERE version = ?), so no existsById round-trip is
-    // needed. A duplicate SKU can only surface on the insert path; translate it to a 409.
+    // needed. A duplicate SKU can only surface on the insert path; translate it to a 409. Return the
+    // saved row mapped back to the domain so the caller sees the version Spring stamped (0 on insert)
+    // or bumped (n+1 on update) — not the stale pre-save value.
     try {
-      aggregateTemplate.save(toRow(product));
+      ProductRow saved = aggregateTemplate.save(toRow(product));
+      return toDomain(saved);
     } catch (DuplicateKeyException exception) {
       if (isSkuConflict(exception)) {
         throw new ConflictException(
@@ -71,7 +74,6 @@ public final class PostgresProductRepository implements ProductRepository {
       }
       throw exception;
     }
-    return product;
   }
 
   // Translate the products_sku_key unique-constraint violation into a 409 ConflictException

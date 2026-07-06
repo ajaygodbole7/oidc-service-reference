@@ -1,11 +1,14 @@
 package com.example.commerce.order.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.example.commerce.order.domain.CartId;
@@ -113,6 +116,52 @@ class HttpCartLookupTest {
 
     lookup.clearCurrentCartForSubject("alice", new CartId("alice-cart"));
 
+    server.verify();
+  }
+
+  @Test
+  void clear_is_best_effort_a_404_does_not_throw() {
+    // The order is already committed and charged by the time clear runs; a 404 (cart already
+    // cleared, or the caller has since started a new cart with a different id) must be a benign
+    // no-op, never a request failure.
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server.expect(requestTo("http://keycloak/token"))
+        .andRespond(withSuccess("{\"access_token\":\"service-token\"}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo("http://cart/internal/carts/by-subject/alice/items?cartId=stale-cart"))
+        .andRespond(withStatus(org.springframework.http.HttpStatus.NOT_FOUND));
+    HttpCartLookup lookup = new HttpCartLookup(
+        builder.build(),
+        "http://cart/internal/carts/by-subject/{subject}",
+        "http://cart/internal/carts/by-subject/{subject}/items?cartId={cartId}",
+        "http://keycloak/token",
+        "order-service",
+        "secret");
+
+    assertThatCode(() -> lookup.clearCurrentCartForSubject("alice", new CartId("stale-cart")))
+        .doesNotThrowAnyException();
+    server.verify();
+  }
+
+  @Test
+  void clear_is_best_effort_a_server_error_does_not_throw() {
+    // A transient cart-service outage at the clear step must not fail an already-committed order.
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server.expect(requestTo("http://keycloak/token"))
+        .andRespond(withSuccess("{\"access_token\":\"service-token\"}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo("http://cart/internal/carts/by-subject/alice/items?cartId=alice-cart"))
+        .andRespond(withServerError());
+    HttpCartLookup lookup = new HttpCartLookup(
+        builder.build(),
+        "http://cart/internal/carts/by-subject/{subject}",
+        "http://cart/internal/carts/by-subject/{subject}/items?cartId={cartId}",
+        "http://keycloak/token",
+        "order-service",
+        "secret");
+
+    assertThatCode(() -> lookup.clearCurrentCartForSubject("alice", new CartId("alice-cart")))
+        .doesNotThrowAnyException();
     server.verify();
   }
 }
