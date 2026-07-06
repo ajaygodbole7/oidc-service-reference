@@ -40,4 +40,17 @@ class SecretSentinelGuardTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("PAYMENT_OIDC_JWKS_URI");
   }
+
+  @Test
+  void refusesToStart_whenJwksUriIsBlankUnderNonLocalProfile() {
+    // A configured-but-empty jwks-uri is a misconfiguration, not "unset": it must fail closed
+    // outside a local profile, matching cart/catalog (an empty string is not https).
+    var env = new MockEnvironment();
+    env.setActiveProfiles("staging");
+    env.setProperty("payment.oidc.jwks-uri", "");
+    env.setProperty("spring.datasource.password", "real-password");
+    assertThatThrownBy(() -> new SecretSentinelGuard(env).validateOnStartup())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("PAYMENT_OIDC_JWKS_URI");
+  }
 }
