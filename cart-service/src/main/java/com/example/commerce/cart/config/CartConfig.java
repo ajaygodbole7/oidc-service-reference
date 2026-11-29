@@ -34,7 +34,8 @@ class CartConfig {
   CommerceJwtValidator commerceJwtValidator(CartProperties properties) {
     CartProperties.Oidc oidc = properties.oidc();
     return CommerceJwtValidator.fromJwksUri(
-        oidc.issuerUri().toString(), oidc.audience(), oidc.jwksUri(), oidc.rolesClaimPath());
+        oidc.issuerUri().toString(), oidc.audience(), oidc.jwksUri(), oidc.rolesClaimPath(),
+        oidc.allowedClients());
   }
 
   @Bean

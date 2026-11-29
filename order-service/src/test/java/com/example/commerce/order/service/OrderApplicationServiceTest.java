@@ -331,6 +331,34 @@ class OrderApplicationServiceTest {
   }
 
   @Test
+  void get_order_bounds_a_hostile_order_id_before_it_reaches_the_not_found_message() {
+    // The path id is caller-supplied and echoed into the RFC 9457 detail and the log line, so it
+    // must be sanitized the same way cart does: no CR/LF (log forging) and bounded length.
+    OrderApplicationService service = service(
+        new RecordingOrderRepository(List.of()), cartLookup(), new RecordingPaymentClient());
+    String hostile = "x".repeat(40) + "\r\n2026-07-05 WARN forged-log-line";
+
+    assertThatThrownBy(() -> service.getOrder(principal("alice", "orders:read"), new OrderId(hostile)))
+        .isInstanceOf(OrderNotFoundException.class)
+        .hasMessageNotContaining("\n")
+        .hasMessageNotContaining("\r")
+        .hasMessageNotContaining("forged-log-line")
+        .hasMessageContaining("order not found: " + "x".repeat(32) + "...");
+  }
+
+  @Test
+  void cancel_order_bounds_a_hostile_order_id_before_it_reaches_the_not_found_message() {
+    OrderApplicationService service = service(
+        new RecordingOrderRepository(List.of()), cartLookup(), new RecordingPaymentClient());
+    String hostile = "z".repeat(40) + "\r\n2026-07-05 WARN forged-log-line";
+
+    assertThatThrownBy(() -> service.cancelOrder(principal("alice", "orders:write"), new OrderId(hostile)))
+        .isInstanceOf(OrderNotFoundException.class)
+        .hasMessageNotContaining("\n")
+        .hasMessageNotContaining("forged-log-line");
+  }
+
+  @Test
   void get_order_allows_the_owner() {
     RecordingOrderRepository orderRepository = new RecordingOrderRepository(List.of(aliceOrder()));
     OrderApplicationService service = service(

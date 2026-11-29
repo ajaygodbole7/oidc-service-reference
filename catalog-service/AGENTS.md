@@ -25,8 +25,9 @@ JAVA_HOME=$HOME/.sdkman/candidates/java/26-amzn mvn -f pom.xml -pl catalog-servi
   application-service use case.
 - Anonymous `GET /api/catalog/products/**` must not require a JWT and must not expose
   management-only fields.
-- Write use cases orchestrate the visible gate: `ScopeAuthorizer.requireScope(principal,
-  CATALOG_WRITE)`, then domain mutation. No per-resource check.
+- Write use cases orchestrate the visible gate: `ScopeAuthorizer.requireRole(principal,
+  CATALOG_WRITE)` (`catalog:write` is an IdP-conferred role, never a requestable scope), then domain
+  mutation. No per-resource check.
 - Repositories are Spring Data JDBC over Postgres (the persistence slice is done); the
   in-memory repository remains as a fast unit-test/dev fixture.
 - Do not parse JWTs or inspect bearer strings in this module.

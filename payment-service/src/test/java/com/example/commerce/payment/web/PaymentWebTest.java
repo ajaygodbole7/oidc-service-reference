@@ -3,6 +3,7 @@ package com.example.commerce.payment.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -152,22 +153,37 @@ class PaymentWebTest {
   }
 
   @Test
-  void unauthorized_caller_past_filter_returns_business_rule_problem_detail() throws Exception {
+  void unauthorized_caller_past_filter_returns_403_problem_detail() throws Exception {
     // A token that VALIDATES (filter passes) but resolves to a principal that is not the
-    // order-service caller. The service-layer defense-in-depth guard throws
-    // PaymentAuthorizationException (extends BusinessRuleException) -> 422 with the full shape.
+    // order-service caller. The service-layer defense-in-depth guard denies with 403: the caller is
+    // authenticated but not authorized (not a 422 business-rule violation).
     mockMvc.perform(post("/internal/payments/authorize")
             .header(HttpHeaders.AUTHORIZATION, "Bearer valid-but-unauthorized-token")
             .header("Idempotency-Key", "pay-key-1")
             .contentType(MediaType.APPLICATION_JSON)
             .content(paymentJson("order-1", "alice", "19.99")))
-        .andExpect(status().isUnprocessableEntity())
+        .andExpect(status().isForbidden())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(jsonPath("$.status").value(422))
-        .andExpect(jsonPath("$.type").value(typeFor("payment-caller-not-authorized")))
-        .andExpect(jsonPath("$.title").value("Business rule violation"))
-        .andExpect(jsonPath("$.detail").value("unexpected payment caller"))
-        .andExpect(jsonPath("$.errorCode").value("PAYMENT_CALLER_NOT_AUTHORIZED"));
+        .andExpect(jsonPath("$.status").value(403))
+        .andExpect(jsonPath("$.type").value(typeFor("authorization-denied")));
+
+    assertThat(repository.saveCount()).isZero();
+  }
+
+  @Test
+  void valid_token_missing_the_service_scope_is_403_insufficient_scope_at_the_filter() throws Exception {
+    // RFC 6750: a valid token that lacks the required scope is insufficient_scope (403), distinct
+    // from an invalid token (401). The caller should learn it needs a different grant, not a new token.
+    mockMvc.perform(post("/internal/payments/authorize")
+            .header(HttpHeaders.AUTHORIZATION, "Bearer missing-scope-token")
+            .header("Idempotency-Key", "pay-key-1")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(paymentJson("order-1", "alice", "19.99")))
+        .andExpect(status().isForbidden())
+        .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE,
+            org.hamcrest.Matchers.containsString("error=\"insufficient_scope\"")))
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(403));
 
     assertThat(repository.saveCount()).isZero();
   }
@@ -196,10 +212,14 @@ class PaymentWebTest {
   private ServicePrincipal principalForToken(String token) {
     return switch (token) {
       case "order-token" -> new ServicePrincipal("order-service", Set.of("payments:authorize"), "fp-order");
-      // Validates fine (filter passes) but is the wrong S2S caller -> service guard fires (422).
+      // Validates fine (filter passes) but is the wrong S2S caller -> service guard fires (403).
       case "valid-but-unauthorized-token" ->
           new ServicePrincipal("cart-service", Set.of("payments:authorize"), "fp-cart");
       case "user-commerce-token" -> throw new InvalidTokenException("wrong audience commerce-api");
+      case "missing-scope-token" -> throw new com.example.commerce.security.AuthorizationDeniedException(
+          "missing required service scope payments:authorize",
+          com.example.commerce.security.DecisionTrace.scope(
+              false, "payments:authorize", "service:order-service", "fp-order"));
       case "wrong-client-token" -> throw new InvalidTokenException("unexpected service caller");
       default -> throw new InvalidTokenException("invalid token");
     };

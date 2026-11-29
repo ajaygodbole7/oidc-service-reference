@@ -1,5 +1,6 @@
 package com.example.commerce.payment.web;
 
+import com.example.commerce.security.AuthorizationDeniedException;
 import com.example.commerce.security.InvalidTokenException;
 import com.example.commerce.security.ServiceJwtValidator;
 import com.example.commerce.security.ServicePrincipal;
@@ -69,6 +70,13 @@ final class ServicePrincipalFilter extends OncePerRequestFilter {
     } catch (InvalidTokenException exception) {
       LOG.warn("payment S2S JWT validation failed: {}", boundedCause(exception));
       unauthorized(response, "Bearer error=\"invalid_token\"", "invalid bearer token");
+      return;
+    } catch (AuthorizationDeniedException exception) {
+      // Valid token, authenticated caller, missing grant: RFC 6750 insufficient_scope (403).
+      LOG.warn("payment S2S token lacks the required scope: {}", boundedCause(exception));
+      response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"insufficient_scope\"");
+      problemDetailWriter.write(
+          response, HttpStatus.FORBIDDEN, "insufficient-scope", "Forbidden", "insufficient scope");
       return;
     }
     filterChain.doFilter(request, response);

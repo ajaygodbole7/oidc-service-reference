@@ -76,6 +76,14 @@ public final class CommerceJwtValidator implements TokenValidator {
   private final List<String> rolesClaimPath;
 
   /**
+   * Clients allowed to have obtained the token (its authorized party: {@code azp}, else
+   * {@code client_id}). Empty = not pinned. {@code aud} says the token is FOR this API; this says
+   * WHICH client obtained it, so a second realm client that can reach the API audience cannot call
+   * the user API with full user authority.
+   */
+  private final Set<String> allowedClients;
+
+  /**
    * Build a validator over an explicit JWKS source. Package-private so tests can inject an
    * in-memory JWK set; production code uses {@link #fromJwksUri}.
    */
@@ -89,6 +97,16 @@ public final class CommerceJwtValidator implements TokenValidator {
    */
   CommerceJwtValidator(
       String issuer, String audience, JWKSource<SecurityContext> jwks, @Nullable String rolesClaimPath) {
+    this(issuer, audience, jwks, rolesClaimPath, Set.of());
+  }
+
+  /** As above, additionally pinning the token's authorized party to {@code allowedClients}. */
+  CommerceJwtValidator(
+      String issuer,
+      String audience,
+      JWKSource<SecurityContext> jwks,
+      @Nullable String rolesClaimPath,
+      Set<String> allowedClients) {
     var p = new DefaultJWTProcessor<SecurityContext>();
     p.setJWSKeySelector(new JWSVerificationKeySelector<>(RS256, jwks));
     p.setJWSTypeVerifier(new DefaultJOSEObjectTypeVerifier<>(Set.of(JOSEObjectType.JWT, AT_JWT)));
@@ -104,6 +122,7 @@ public final class CommerceJwtValidator implements TokenValidator {
     p.setJWTClaimsSetVerifier(claimsVerifier);
     this.processor = p;
     this.rolesClaimPath = splitPath(rolesClaimPath);
+    this.allowedClients = Set.copyOf(allowedClients);
   }
 
   /**
@@ -122,6 +141,19 @@ public final class CommerceJwtValidator implements TokenValidator {
    */
   public static CommerceJwtValidator fromJwksUri(
       String issuer, String audience, URI jwksUri, @Nullable String rolesClaimPath) {
+    return fromJwksUri(issuer, audience, jwksUri, rolesClaimPath, Set.of());
+  }
+
+  /**
+   * Build a JWKS-backed validator that also pins the authorized party ({@code azp}, else
+   * {@code client_id}) to {@code allowedClients}; an empty set leaves it unpinned.
+   */
+  public static CommerceJwtValidator fromJwksUri(
+      String issuer,
+      String audience,
+      URI jwksUri,
+      @Nullable String rolesClaimPath,
+      Set<String> allowedClients) {
     try {
       JWKSource<SecurityContext> jwks = JWKSourceBuilder.create(jwksUri.toURL())
           .retrying(true)
@@ -130,7 +162,7 @@ public final class CommerceJwtValidator implements TokenValidator {
           .refreshAheadCache(300_000L, true)
           .outageTolerant(900_000L)
           .build();
-      return new CommerceJwtValidator(issuer, audience, jwks, rolesClaimPath);
+      return new CommerceJwtValidator(issuer, audience, jwks, rolesClaimPath, allowedClients);
     } catch (Exception e) {
       throw new IllegalStateException("Failed to initialize JWT validator from JWKS URI", e);
     }
@@ -147,6 +179,7 @@ public final class CommerceJwtValidator implements TokenValidator {
     }
     try {
       enforceAuthorizedParty(claims);
+      enforceAllowedClient(claims);
       // The verifier above requires sub to be PRESENT, but a whitespace-only sub would still pass and
       // become the identity every owner_sub check compares against. Fail closed on a blank subject.
       String subject = claims.getSubject();
@@ -174,6 +207,22 @@ public final class CommerceJwtValidator implements TokenValidator {
   // IdPs that do not emit it on single-audience tokens (e.g. Cognito carries client_id, not azp),
   // breaking the provider-agnostic contract. OIDC only mandates azp when more than one audience is
   // present, which is exactly the condition enforced here.
+  // Provider-agnostic authorized party: OIDC azp when present (Keycloak, Entra, Okta, Auth0), else
+  // the RFC 9068 / Cognito client_id claim. When a pin is configured, a token that names no client
+  // or names a client outside the set fails closed.
+  private void enforceAllowedClient(JWTClaimsSet claims) {
+    if (allowedClients.isEmpty()) {
+      return;
+    }
+    String party = stringClaim(claims, "azp");
+    if (party == null) {
+      party = stringClaim(claims, "client_id");
+    }
+    if (party == null || !allowedClients.contains(party)) {
+      throw new InvalidTokenException("token was not obtained by an allowed client");
+    }
+  }
+
   private static void enforceAuthorizedParty(JWTClaimsSet claims) {
     List<String> audiences = claims.getAudience();
     if (audiences != null && audiences.size() > 1 && stringClaim(claims, "azp") == null) {

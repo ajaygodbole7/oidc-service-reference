@@ -86,7 +86,8 @@ class OrderConfig {
   CommerceJwtValidator commerceJwtValidator(OrderProperties properties) {
     OrderProperties.Oidc oidc = properties.getOidc();
     return CommerceJwtValidator.fromJwksUri(
-        oidc.getIssuerUri(), oidc.getAudience(), oidc.getJwksUri(), oidc.getRolesClaimPath());
+        oidc.getIssuerUri(), oidc.getAudience(), oidc.getJwksUri(), oidc.getRolesClaimPath(),
+        oidc.getAllowedClients());
   }
 
   @Bean

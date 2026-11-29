@@ -1,0 +1,2 @@
+# id|purpose|future_live_command|expected_result|remediation
+SEC-AUDIT-IP-FROM-GATEWAY|Prove the client address in auth-service's security audit log comes from the gateway, not a browser-supplied X-Forwarded-For|sh tests/security/verify-gateway-security-live.sh|a forged X-Forwarded-For on /auth/me is audited but never appears in auth-service's log|APISIX scrub-identity-headers must set X-Forwarded-For to $remote_addr (auth-service trusts the leftmost entry; APISIX 3.16 also discards client X-Forwarded-* by default, which this check guards across upgrades)

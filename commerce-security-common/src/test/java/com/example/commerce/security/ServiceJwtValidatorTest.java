@@ -93,8 +93,11 @@ class ServiceJwtValidatorTest {
     String token = sign(signingKey, JOSEObjectType.JWT,
         base().claim("azp", EXPECTED_CLIENT).claim("scope", "service.jobs").build());
 
+    // The token is valid and the caller is authenticated; it just lacks the grant. That is RFC 6750
+    // insufficient_scope (403), not invalid_token (401), so it must not be an InvalidTokenException.
     assertThatThrownBy(() -> validator.validate(token))
-        .isInstanceOf(InvalidTokenException.class)
+        .isInstanceOf(AuthorizationDeniedException.class)
+        .isNotInstanceOf(InvalidTokenException.class)
         .hasMessageContaining(REQUIRED_SCOPE);
   }
 

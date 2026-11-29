@@ -46,6 +46,37 @@ grep -A30 -F "id: api-catalog-list" "$apisix_yaml" | grep -F -q "remove:" \
 grep -A30 -F "id: api-catalog-list" "$apisix_yaml" | grep -F -q "Authorization" \
   || fail "$apisix_yaml catalog proxy-rewrite must remove the Authorization header"
 
+# route_block <id>: the lines of one route, from its "- id:" to the next route.
+route_block() {
+  awk -v id="$1" '
+    $0 ~ "^  - id: " id "$" { inside = 1; print; next }
+    inside && /^  - id: / { exit }
+    inside { print }
+  ' "$apisix_yaml"
+}
+
+# Anonymous catalog reads need no session, so the session cookie (and XSRF cookie) must not be
+# forwarded to catalog-service: least exposure of the BFF's session handle.
+for route in api-catalog-list api-catalog-detail; do
+  route_block "$route" | grep -E -q '[&*]scrub-anonymous-read' \
+    || fail "$apisix_yaml $route must use the scrub-anonymous-read header scrub"
+done
+route_block api-catalog-list | grep -E -q '^ +- Cookie$' \
+  || fail "$apisix_yaml scrub-anonymous-read must remove the Cookie header"
+
+# Audit IP integrity: auth-service's forwarded-header handling trusts the LEFTMOST X-Forwarded-For
+# entry. APISIX 3.16 already discards client X-Forwarded-* by default (no trusted_addresses); every
+# auth-service route also overwrites X-Forwarded-For explicitly so the property does not depend on
+# that default surviving a gateway upgrade.
+for route in auth-login auth-callback auth-step-up auth-passthrough; do
+  route_block "$route" | grep -E -q '[&*]scrub-identity-headers' \
+    || fail "$apisix_yaml $route must use the scrub-identity-headers header scrub"
+done
+route_block auth-login | grep -F -q 'X-Forwarded-For: $remote_addr' \
+  || fail "$apisix_yaml scrub-identity-headers must overwrite X-Forwarded-For with \$remote_addr"
+route_block api-catalog-list | grep -F -q 'X-Forwarded-For: $remote_addr' \
+  || fail "$apisix_yaml scrub-anonymous-read must overwrite X-Forwarded-For with \$remote_addr"
+
 sh api-gateway/tests/test-lua-unit.sh || fail "Lua unit/parity tests failed"
 
 DEV_GW='LOCAL_DEV_GATEWAY_CLIENT_SECRET__CHANGE_BEFORE_DEPLOY'

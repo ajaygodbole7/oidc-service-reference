@@ -44,7 +44,9 @@ public class CatalogProperties {
       @NotBlank String issuerUri,
       @NotBlank String audience,
       @NotNull URI jwksUri,
-      String rolesClaimPath) {
+      String rolesClaimPath,
+      // Clients allowed to have obtained a user token (azp, else client_id): the BFF only.
+      java.util.Set<String> allowedClients) {
 
     public Oidc {
       if (audience == null || audience.isBlank()) {
@@ -53,6 +55,9 @@ public class CatalogProperties {
       if (rolesClaimPath == null || rolesClaimPath.isBlank()) {
         rolesClaimPath = CommerceJwtValidator.DEFAULT_ROLES_CLAIM_PATH;
       }
+      allowedClients = allowedClients == null || allowedClients.isEmpty()
+          ? java.util.Set.of("commerce-auth")
+          : java.util.Set.copyOf(allowedClients);
     }
   }
 }

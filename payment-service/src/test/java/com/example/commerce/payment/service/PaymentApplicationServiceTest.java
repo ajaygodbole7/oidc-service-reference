@@ -131,7 +131,7 @@ class PaymentApplicationServiceTest {
             new ServicePrincipal("catalog-service", Set.of("payments:authorize"), "fp"),
             "pay-key-1",
             command("order-1", "alice", "19.99")))
-        .isInstanceOf(PaymentAuthorizationException.class)
+        .isInstanceOf(com.example.commerce.security.AuthorizationDeniedException.class)
         .hasMessageContaining("unexpected payment caller");
 
     assertThat(repository.saveCount()).isZero();
@@ -146,7 +146,7 @@ class PaymentApplicationServiceTest {
             new ServicePrincipal("order-service", Set.of("service.jobs"), "fp"),
             "pay-key-1",
             command("order-1", "alice", "19.99")))
-        .isInstanceOf(PaymentAuthorizationException.class)
+        .isInstanceOf(com.example.commerce.security.AuthorizationDeniedException.class)
         .hasMessageContaining("payments:authorize");
 
     assertThat(repository.saveCount()).isZero();

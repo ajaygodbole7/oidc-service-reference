@@ -3,6 +3,7 @@ package com.example.commerce.cart.config;
 import com.example.commerce.security.CommerceJwtValidator;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
 import java.time.Duration;
@@ -30,7 +31,9 @@ public record CartProperties(
       @NotNull URI issuerUri,
       @NotBlank @DefaultValue("commerce-api") String audience,
       @NotNull URI jwksUri,
-      @NotBlank @DefaultValue(CommerceJwtValidator.DEFAULT_ROLES_CLAIM_PATH) String rolesClaimPath) {
+      @NotBlank @DefaultValue(CommerceJwtValidator.DEFAULT_ROLES_CLAIM_PATH) String rolesClaimPath,
+      // Clients allowed to have obtained a user token (azp, else client_id): the BFF only.
+      @NotEmpty @DefaultValue("commerce-auth") java.util.Set<String> allowedClients) {
   }
 
   /**

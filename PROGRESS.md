@@ -22,6 +22,35 @@ Every session must leave these sections populated:
 
 ## Current slice
 
+OIDC security fixes, Batch C — ACCEPTED 2026-11-29.
+- User tokens must be obtained by the BFF client: `CommerceJwtValidator` pins the authorized party
+  (`azp`, else `client_id`) to `*.oidc.allowed-clients` (default `commerce-auth`) in cart/catalog/order.
+- RFC 6750 semantics on S2S: a valid token missing the service scope is 403 `insufficient_scope`
+  (validator raises `AuthorizationDeniedException`; cart + payment filters map it); payment's
+  in-service caller guard is 403, not 422 (`PaymentAuthorizationException` removed).
+- Order 404/409 details bound the echoed id (CR/LF stripped, 32-char cap), matching cart.
+- Gateway: anonymous catalog GETs strip `Cookie` (new `scrub-anonymous-read` block); Lua cookie
+  parsing is first-wins (matches Java/SPA); `/auth/*` routes set `X-Forwarded-For: $remote_addr`.
+- compose passes the per-service `*_DATASOURCE_{USERNAME,PASSWORD}` to postgres
+  (`HARNESS-POSTGRES-ROLE-CREDS-LOCKSTEP` in verify-all).
+- New live check `SEC-AUDIT-IP-FROM-GATEWAY` (`tests/security/verify-gateway-security-live.sh`,
+  `gateway-security-cases.tsv`), wired into verify-live-all.
+Finding correction (audit IP): the reviewer's "audit IP is spoofable" did NOT reproduce through the
+gateway. auth-service alone does trust the leftmost XFF (direct in-container probe audited the forged
+address), but APISIX 3.16 already clears client `X-Forwarded-*` when no `trusted_addresses` are set
+(`handle_x_forwarded_headers`). The explicit override + live check pin that property for the APISIX
+3.21 upgrade; the check could not be shown red against the previous config because the default
+already protects it.
+Verified, watched: red-first for every code change; `verify-all.sh` EXIT 0; `verify-live-all.sh` EXIT
+0 (second run — first run hit a one-off `SEC-NON-COMMERCE-AUD` Playwright "execution context
+destroyed" right after the harness restarted APISIX; the case then passed 3/3 standalone and in the
+full rerun); browser E2E 16 passed / 2 skipped / 0 failed.
+Follow-ups: harden `cart-live.spec.ts` SEC-NON-COMMERCE-AUD to wait for the SPA to settle before
+`apiFetch` (navigation race after APISIX restart); APISIX 3.21 upgrade slice; Postgres 19 decision.
+Out of scope (human-directed): eCommerce correctness findings (parked in `git stash`).
+
+Earlier slice (historical):
+
 OIDC security fixes, Batch B — ACCEPTED 2026-11-29.
 - Token `sub` is Keycloak's immutable user id: realm `profile` scope uses `oidc-sub-mapper` (the
   `commerce_sub` attribute mapper and attributes are gone); seeded user ids are pinned
@@ -2112,3 +2141,7 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   EXIT 0, browser E2E 16/2 skipped/0 failed, all watched. Committed locally; stack torn down.
 - 2026-11-29 — Claude — Batch B (sub = immutable IdP user id; roles separate from scopes). Gates
   watched green (static, live, browser E2E). Committed locally; stack torn down.
+- 2026-11-29 — Claude — Batch C (azp pin, S2S 403 insufficient_scope, bounded order echo, catalog
+  Cookie strip, Lua cookie first-wins, XFF pin + live check, postgres role-cred lockstep). Audit-IP
+  finding shown to be already mitigated by an APISIX 3.16 default; documented. Gates watched green;
+  committed locally; stack torn down.

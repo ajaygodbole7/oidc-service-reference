@@ -36,6 +36,8 @@ order:
     audience: ${ORDER_OIDC_AUDIENCE:commerce-api}
     jwks-uri: ${ORDER_OIDC_JWKS_URI:http://keycloak:8080/realms/oidc-service-reference/protocol/openid-connect/certs}
     roles-claim-path: ${ORDER_OIDC_ROLES_CLAIM_PATH:realm_access.roles}
+    # User tokens must have been obtained by the BFF client (azp, else client_id). Comma-separated.
+    allowed-clients: ${ORDER_OIDC_ALLOWED_CLIENTS:commerce-auth}
   cart:
     snapshot-uri: ${ORDER_CART_SNAPSHOT_URI:http://cart-service:8083/internal/carts/by-subject/{subject}}
     clear-uri: ${ORDER_CART_CLEAR_URI:http://cart-service:8083/internal/carts/by-subject/{subject}/items?cartId={cartId}}

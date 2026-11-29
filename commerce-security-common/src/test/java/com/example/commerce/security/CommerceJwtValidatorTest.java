@@ -18,6 +18,7 @@ import com.nimbusds.jwt.SignedJWT;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -237,6 +238,52 @@ class CommerceJwtValidatorTest {
     CommercePrincipal principal = auth0Shape.validate(sign(signingKey, JOSEObjectType.JWT, claims));
 
     assertThat(principal.hasRole("catalog:write")).isTrue();
+  }
+
+  // --- authorized party (azp / client_id) pin ---
+  // aud=commerce-api says the token is FOR this API; it does not say WHICH client obtained it. Any
+  // realm client able to get the commerce-api audience could otherwise call the user API with full
+  // user authority. Pinning the authorized party to the BFF client closes that.
+
+  private static CommerceJwtValidator pinnedToBff() {
+    return new CommerceJwtValidator(
+        ISSUER, AUDIENCE, jwks, CommerceJwtValidator.DEFAULT_ROLES_CLAIM_PATH, Set.of("commerce-auth"));
+  }
+
+  @Test
+  void pinned_validator_accepts_a_token_obtained_by_the_bff_client() throws Exception {
+    String token = sign(signingKey, JOSEObjectType.JWT, base().claim("azp", "commerce-auth").build());
+    assertThat(pinnedToBff().validate(token).subject()).isEqualTo("alice");
+  }
+
+  @Test
+  void pinned_validator_rejects_a_token_obtained_by_another_client() throws Exception {
+    String token = sign(signingKey, JOSEObjectType.JWT, base().claim("azp", "probe-client").build());
+    assertThatThrownBy(() -> pinnedToBff().validate(token)).isInstanceOf(InvalidTokenException.class);
+  }
+
+  @Test
+  void pinned_validator_falls_back_to_client_id_when_azp_is_absent() throws Exception {
+    // RFC 9068 / Cognito-style access tokens name the client in client_id rather than azp.
+    String accepted = sign(signingKey, JOSEObjectType.JWT, base().claim("client_id", "commerce-auth").build());
+    String rejected = sign(signingKey, JOSEObjectType.JWT, base().claim("client_id", "probe-client").build());
+    assertThat(pinnedToBff().validate(accepted).subject()).isEqualTo("alice");
+    assertThatThrownBy(() -> pinnedToBff().validate(rejected)).isInstanceOf(InvalidTokenException.class);
+  }
+
+  @Test
+  void pinned_validator_rejects_a_token_that_names_no_client() throws Exception {
+    String token = sign(signingKey, JOSEObjectType.JWT, base().build());
+    assertThatThrownBy(() -> pinnedToBff().validate(token)).isInstanceOf(InvalidTokenException.class);
+  }
+
+  @Test
+  void pinned_validator_checks_azp_membership_on_multi_audience_tokens_too() throws Exception {
+    String token = sign(signingKey, JOSEObjectType.JWT, base()
+        .audience(List.of(AUDIENCE, "other-api"))
+        .claim("azp", "probe-client")
+        .build());
+    assertThatThrownBy(() -> pinnedToBff().validate(token)).isInstanceOf(InvalidTokenException.class);
   }
 
   // --- algorithm / header / claim edge cases ---

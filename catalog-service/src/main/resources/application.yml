@@ -41,3 +41,5 @@ catalog:
     # Cognito cognito:groups, Auth0 a namespaced claim). The merchant catalog:write capability
     # arrives here via /merchants group membership, so a swap is one property, no code change.
     roles-claim-path: ${CATALOG_OIDC_ROLES_CLAIM_PATH:realm_access.roles}
+    # User tokens must have been obtained by the BFF client (azp, else client_id). Comma-separated.
+    allowed-clients: ${CATALOG_OIDC_ALLOWED_CLIENTS:commerce-auth}

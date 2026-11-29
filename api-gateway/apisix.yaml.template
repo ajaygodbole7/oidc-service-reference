@@ -72,13 +72,18 @@ routes:
   # NOTE: proxy-rewrite headers.remove takes explicit names only, so the x-commerce-*
   # prefix headers cannot be wildcard-removed here — those are covered by the Lua
   # prefix strip that runs on the session-bearing routes.
+  # scrub-anonymous-read also removes Cookie (anonymous reads need no session, so the BFF
+  # session handle and XSRF cookie must not reach catalog-service) and overwrites
+  # X-Forwarded-For with the real peer (the gateway is the single trusted hop).
   - id: api-catalog-list
     uri: /api/catalog/products
     methods: [GET]
     upstream_id: catalog-service
     plugins:
-      proxy-rewrite: &scrub-identity-headers
+      proxy-rewrite: &scrub-anonymous-read
         headers:
+          set:
+            X-Forwarded-For: $remote_addr
           remove:
             - Authorization
             - X-User
@@ -100,12 +105,13 @@ routes:
             - X-Id-Token
             - X-User-Sub
             - X-User-Id
+            - Cookie
   - id: api-catalog-detail
     uri: /api/catalog/products/*
     methods: [GET]
     upstream_id: catalog-service
     plugins:
-      proxy-rewrite: *scrub-identity-headers
+      proxy-rewrite: *scrub-anonymous-read
   - id: api-catalog-create
     uri: /api/catalog/products
     methods: [POST]
@@ -156,7 +162,36 @@ routes:
     plugins:
       # Anonymous front-door route: no bff-session, so scrub client-supplied
       # Authorization / identity headers before proxying (see catalog note above).
-      proxy-rewrite: *scrub-identity-headers
+      proxy-rewrite: &scrub-identity-headers
+        headers:
+          # Audit IP integrity: auth-service's forwarded-header handling trusts the LEFTMOST
+          # X-Forwarded-For entry, so a browser-supplied value must never reach it. APISIX 3.16
+          # already discards client X-Forwarded-* when no trusted_addresses are configured; this
+          # explicit overwrite pins that property in our config instead of relying on the default
+          # (live: SEC-AUDIT-IP-FROM-GATEWAY).
+          set:
+            X-Forwarded-For: $remote_addr
+          remove:
+            - Authorization
+            - X-User
+            - X-Forwarded-User
+            - X-Forwarded-Email
+            - X-Forwarded-Groups
+            - X-Forwarded-Preferred-Username
+            - X-Auth-Request-User
+            - X-Auth-Request-Email
+            - X-Auth-Request-Groups
+            - X-Auth-Request-Preferred-Username
+            - X-Email
+            - X-Groups
+            - X-Roles
+            - X-Remote-User
+            - Remote-User
+            - X-Authenticated-User
+            - X-Forwarded-Access-Token
+            - X-Id-Token
+            - X-User-Sub
+            - X-User-Id
       limit-req:
         rate: 5
         burst: 10

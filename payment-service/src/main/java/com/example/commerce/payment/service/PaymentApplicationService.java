@@ -1,5 +1,7 @@
 package com.example.commerce.payment.service;
 
+import com.example.commerce.security.DecisionTrace;
+import com.example.commerce.security.AuthorizationDeniedException;
 import com.example.commerce.payment.domain.PaymentAuthorization;
 import com.example.commerce.payment.domain.PaymentAuthorizationRepository;
 import com.example.commerce.payment.domain.PaymentStatus;
@@ -42,14 +44,22 @@ public final class PaymentApplicationService {
         .orElseGet(() -> createAuthorization(normalizedKey, commandFingerprint, command));
   }
 
+  // Defense in depth behind the S2S filter: the caller is authenticated, so a wrong client or a
+  // missing grant is an authorization denial (403), not a business-rule violation.
   private void requireOrderService(ServicePrincipal principal) {
+    String subject = "service:" + principal.clientId();
     if (!expectedClientId.equals(principal.clientId())) {
-      throw new PaymentAuthorizationException("unexpected payment caller");
+      throw new AuthorizationDeniedException(
+          "unexpected payment caller",
+          DecisionTrace.scope(false, requiredScope, subject, principal.tokenFingerprint()));
     }
     if (!principal.hasScope(requiredScope)) {
-      throw new PaymentAuthorizationException("missing required service scope " + requiredScope);
+      throw new AuthorizationDeniedException(
+          "missing required service scope " + requiredScope,
+          DecisionTrace.scope(false, requiredScope, subject, principal.tokenFingerprint()));
     }
   }
+
 
   private static String normalizeIdempotencyKey(String idempotencyKey) {
     if (idempotencyKey == null || idempotencyKey.isBlank()) {

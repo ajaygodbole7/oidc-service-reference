@@ -10,7 +10,7 @@ stable id and bounded output; no tokens or secrets are printed. This document is
 | `scripts/verify-all.sh` | Static: version pins, per-service unit and contract tests, architecture boundaries, draft security cases, and (when a stack is running) service health and the per-service Postgres databases. | none |
 | `scripts/verify-architecture.sh` | Layering invariants by source inspection (also run inside `verify-all`). | none |
 | `scripts/verify-frontend.sh` | Frontend lint, type-check, unit tests, build, and Playwright end-to-end. | live (e2e) |
-| `scripts/verify-live-all.sh` | The live `SEC-*` cases for the browser token boundary, cart, catalog, and order/payment, in one stack bring-up. | live |
+| `scripts/verify-live-all.sh` | The live `SEC-*` cases for the browser token boundary, gateway audit IP, cart, catalog, and order/payment, in one stack bring-up. | live |
 
 A complete pass runs all three layers: `verify-all.sh` (static gates), `verify-frontend.sh`
 (frontend checks and browser e2e), and `verify-live-all.sh` (live backend security). The live
@@ -21,11 +21,11 @@ authorization, so neither substitutes for the other.
 
 Each live security case has a stable id, a purpose, the command to run it, the expected result,
 and a remediation hint. The catalogs are checked in under `tests/security/`:
-`cart-security-cases.tsv`, `catalog-security-cases.tsv`, `order-payment-security-cases.tsv`.
+`cart-security-cases.tsv`, `catalog-security-cases.tsv`, `order-payment-security-cases.tsv`,
+`gateway-security-cases.tsv`.
 
-The live battery covers the browser token-boundary proof plus cart, catalog, and order/payment
-cases across `cart-security-cases.tsv`, `catalog-security-cases.tsv`, and
-`order-payment-security-cases.tsv`. `SEC-NO-BROWSER-TOKENS` is driven by `scripts/e2e-auth.sh`;
+The live battery covers the browser token-boundary proof plus gateway, cart, catalog, and
+order/payment cases across those four catalogs. `SEC-NO-BROWSER-TOKENS` is driven by `scripts/e2e-auth.sh`;
 `scripts/verify-live-all.sh` invokes it with the already-running stack so the documented live
 acceptance includes the headline browser-token invariant.
 
@@ -37,6 +37,10 @@ What the backend live suite proves, by area:
 
 - **Token boundary:** `SEC-SPOOFED-IDENTITY-HEADERS`, `SEC-BROWSER-AUTHORIZATION-OVERWRITTEN`.
 - **Audience:** `SEC-NON-COMMERCE-AUD`.
+- **Gateway audit IP:** `SEC-AUDIT-IP-FROM-GATEWAY` (a forged `X-Forwarded-For` never reaches
+  auth-service's audit log). auth-service trusts the leftmost entry, so this is a gateway property:
+  APISIX 3.16 discards client `X-Forwarded-*` by default (no `trusted_addresses`), and the route
+  config also overwrites `X-Forwarded-For` explicitly so the property survives gateway upgrades.
 - **Cart owner isolation:** `SEC-CART-OWNER-ISOLATION` (a non-owner GET of a cart id gets 404),
   `SEC-NO-RESOURCE-HIJACK` (the create path ignores any client-supplied id).
 - **Catalog capability:** `SEC-CATALOG-ANONYMOUS-READ-ONLY` (anonymous read; a non-merchant write

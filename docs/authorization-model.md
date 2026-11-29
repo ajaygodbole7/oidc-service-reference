@@ -23,8 +23,11 @@ that point; it chooses the right home for each fact.
    server-side session and the access token is injected. A request with no valid session gets no
    bearer.
 2. **Service JWT (Nimbus).** The service validates the injected JWT: signature against the IdP
-   JWKS, `iss`, `exp`, and `aud=commerce-api`. A focused validator is used, not a framework
-   resource server, so the accepted token shape is explicit.
+   JWKS, `iss`, `exp`, and `aud=commerce-api`, and that the token was obtained by the BFF client
+   (`azp`, else `client_id`, must be in `*.oidc.allowed-clients`, default `commerce-auth`). `aud`
+   says the token is *for* this API; the authorized-party pin says *which client* obtained it, so a
+   second realm client that can reach the API audience cannot act with user authority. A focused
+   validator is used, not a framework resource server, so the accepted token shape is explicit.
 3. **Coarse scope/role.** The application service requires the operation's grant: an OAuth
    **scope** (`cart:read`/`cart:write`, `orders:read`/`orders:write`) via
    `ScopeAuthorizer.requireScope`, or an IdP-conferred **role** (`catalog:write`, from the merchant

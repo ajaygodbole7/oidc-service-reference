@@ -160,7 +160,10 @@ local function parse_cookies(cookie_header)
     if eq then
       local k = pair:sub(1, eq - 1):gsub("^%s+", ""):gsub("%s+$", "")
       local v = pair:sub(eq + 1)
-      if k ~= "" then
+      -- First occurrence wins (matches the Java and SPA parsers). Browsers send the
+      -- most specific Path first, so a tossed sibling cookie with the same name
+      -- arrives later and must not override the real one.
+      if k ~= "" and out[k] == nil then
         out[k] = v
       end
     end
@@ -730,6 +733,9 @@ _M._csrf_ok = csrf_ok
 -- exercises the __Host-sid-vs-bare-sid + allow_insecure_sid gate directly. Not
 -- part of the APISIX plugin contract.
 _M._get_session_cookie = get_session_cookie
+
+-- Test hook: Cookie-header parsing (duplicate-name precedence). Pure string work.
+_M._parse_cookies = parse_cookies
 
 -- Test hook: the sid-rotation Set-Cookie builder (A6). Pure string building, so
 -- test-pure-fns.lua exercises the prod __Host-sid/Secure branch that the live

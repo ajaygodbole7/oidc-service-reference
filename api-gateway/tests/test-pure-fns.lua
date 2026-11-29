@@ -146,6 +146,20 @@ check("trace rejects overlong inbound", tid(string.rep("a", 129), "req-4"), "tra
 check("trace generates fallback without request_id",
     string.match(tid(nil, nil), "^trace%-%d+%-%d+$") ~= nil, true)
 
+-- Cookie parsing: a duplicated cookie name keeps the FIRST occurrence, matching the Java
+-- (SignedCsrfSupport.cookieValue) and SPA (readCsrfCookie) parsers. Browsers send the most
+-- specific Path first, so if the gateway took the last value while Java/SPA took the first,
+-- a tossed sibling cookie could make the components disagree about which token is in play.
+local parse = plugin._parse_cookies
+check("parse_cookies is exported", type(parse), "function")
+if type(parse) == "function" then
+  local c = parse("XSRF-TOKEN=first; other=1; XSRF-TOKEN=second")
+  check("duplicate cookie keeps first", c["XSRF-TOKEN"], "first")
+  check("other cookie still parsed", c["other"], "1")
+  local h = parse("__Host-sid=real;__Host-sid=tossed")
+  check("duplicate __Host-sid keeps first", h["__Host-sid"], "real")
+end
+
 if failures > 0 then
   io.stderr:write(string.format("test-pure-fns: %d FAIL\n", failures))
   os.exit(1)

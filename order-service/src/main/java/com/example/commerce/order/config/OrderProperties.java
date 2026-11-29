@@ -61,6 +61,18 @@ public class OrderProperties {
     @NotBlank
     private String rolesClaimPath = CommerceJwtValidator.DEFAULT_ROLES_CLAIM_PATH;
 
+    /** Clients allowed to have obtained a user token (azp, else client_id): the BFF only. */
+    @jakarta.validation.constraints.NotEmpty
+    private java.util.Set<String> allowedClients = java.util.Set.of("commerce-auth");
+
+    public java.util.Set<String> getAllowedClients() {
+      return allowedClients;
+    }
+
+    public void setAllowedClients(java.util.Set<String> allowedClients) {
+      this.allowedClients = allowedClients;
+    }
+
     public String getIssuerUri() {
       return issuerUri;
     }

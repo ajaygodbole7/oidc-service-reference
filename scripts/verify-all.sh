@@ -64,6 +64,22 @@ grep -q '"packageManager": "pnpm@11.7.0"' frontend/package.json \
   || fail_check HARNESS-PIN-PNPM "frontend package manager must be pinned to pnpm 11.7.0"
 pass HARNESS-PINNED-VERSIONS "initial manifests use exact scaffold pins"
 
+# The postgres init script creates each service's login role from *_DATASOURCE_{USERNAME,PASSWORD}.
+# Those variables must reach the postgres container with the SAME defaults the service uses;
+# otherwise a rotated password in .env reaches the service but not the role (boot fails), or the
+# role silently keeps the committed sentinel while the operator believes it was rotated.
+for svc in CART CATALOG ORDER PAYMENT; do
+  for key in USERNAME PASSWORD; do
+    var="${svc}_DATASOURCE_${key}"
+    line_count=$(grep -E "^      ${var}: " compose.yaml | sort -u | wc -l | tr -d ' ')
+    occurrences=$(grep -c -E "^      ${var}: " compose.yaml || true)
+    [ "$occurrences" -eq 2 ] && [ "$line_count" -eq 1 ] \
+      || fail_check HARNESS-POSTGRES-ROLE-CREDS-LOCKSTEP \
+        "$var must be set identically on its service and on the postgres container in compose.yaml"
+  done
+done
+pass HARNESS-POSTGRES-ROLE-CREDS-LOCKSTEP "postgres init receives the same service role credentials the services use"
+
 check_absent_in HARNESS-NO-RESOURCE-SERVER 'backend-resource-server\|resource-server:8082' \
   "copied backend-resource-server demo routes must not be active in this repo" \
   compose.yaml api-gateway/apisix.yaml.template scripts/up.sh

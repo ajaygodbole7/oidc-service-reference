@@ -99,10 +99,15 @@ public final class ServiceJwtValidator {
     }
 
     Set<String> scopes = scopes(claims);
+    String fingerprint = fingerprint(token);
     if (!scopes.contains(requiredScope)) {
-      throw new InvalidTokenException("missing required service scope " + requiredScope);
+      // The token is valid and the caller is authenticated; it lacks the grant. RFC 6750 calls that
+      // insufficient_scope (403), distinct from invalid_token (401), so it is an authorization denial.
+      throw new AuthorizationDeniedException(
+          "missing required service scope " + requiredScope,
+          DecisionTrace.scope(false, requiredScope, "service:" + clientId, fingerprint));
     }
-    return new ServicePrincipal(clientId, scopes, fingerprint(token));
+    return new ServicePrincipal(clientId, scopes, fingerprint);
   }
 
   private static String callerClientId(JWTClaimsSet claims) {
