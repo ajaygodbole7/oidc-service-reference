@@ -70,8 +70,9 @@ fi
 # auth-service recreate + APISIX restart. Run sequentially so they never contend on the stack.
 E2E_AUTH_SKIP_UP=1 sh scripts/e2e-auth.sh
 sh tests/security/verify-gateway-security-live.sh
+sh tests/security/verify-backchannel-logout-live.sh
 CART_SECURITY_SKIP_UP=1 sh tests/security/verify-cart-security-live.sh
 CATALOG_SECURITY_SKIP_UP=1 sh tests/security/verify-catalog-security-live.sh
 ORDER_PAYMENT_SECURITY_SKIP_UP=1 sh tests/security/verify-order-payment-security-live.sh
 
-success "full local live acceptance completed — browser token boundary, gateway audit IP, cart, catalog, and order/payment live SEC gates green"
+success "full local live acceptance completed — browser token boundary, gateway audit IP, back-channel logout, cart, catalog, and order/payment live SEC gates green"

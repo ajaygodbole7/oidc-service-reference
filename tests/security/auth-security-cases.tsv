@@ -1,0 +1,2 @@
+# id|purpose|future_live_command|expected_result|remediation
+SEC-BACKCHANNEL-LOGOUT|Prove an IdP-initiated logout ends the BFF session (OIDC Back-Channel Logout 1.0)|sh tests/security/verify-backchannel-logout-live.sh|a live BFF session answers /auth/me 200; after Keycloak logs the user out, the same cookie gets 401|commerce-auth must set backchannel.logout.url (session required); the id_token must carry sid; auth-service must index sessions by sid/sub

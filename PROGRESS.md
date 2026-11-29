@@ -2152,3 +2152,8 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   of the unpinned public fromJwksUri overloads, logout Optional.or, script cleanups (single-pass
   lockstep, route_block everywhere, polled live check). verify-all EXIT 0, verify-live-all EXIT 0,
   browser E2E 16 passed / 2 skipped / 0 failed, all watched. Committed locally; stack torn down.
+- 2026-11-29 — Claude — added live SEC-BACKCHANNEL-LOGOUT (tests/security/verify-backchannel-logout-live.sh,
+  auth-security-cases.tsv, wired into verify-live-all): real BFF login, Keycloak admin logout of alice,
+  same cookie must get 401. Audit evidence `backchannel_logout_succeeded reason=session_deleted`; red
+  proof by pointing commerce-auth's backchannel.logout.url elsewhere (check FAILs), then restored (PASS).
+  verify-live-all EXIT 0 (15 SEC checks), verify-all EXIT 0. No application code changed.

@@ -22,10 +22,10 @@ authorization, so neither substitutes for the other.
 Each live security case has a stable id, a purpose, the command to run it, the expected result,
 and a remediation hint. The catalogs are checked in under `tests/security/`:
 `cart-security-cases.tsv`, `catalog-security-cases.tsv`, `order-payment-security-cases.tsv`,
-`gateway-security-cases.tsv`.
+`gateway-security-cases.tsv`, `auth-security-cases.tsv`.
 
 The live battery covers the browser token-boundary proof plus gateway, cart, catalog, and
-order/payment cases across those four catalogs. `SEC-NO-BROWSER-TOKENS` is driven by `scripts/e2e-auth.sh`;
+order/payment cases across those catalogs. `SEC-NO-BROWSER-TOKENS` is driven by `scripts/e2e-auth.sh`;
 `scripts/verify-live-all.sh` invokes it with the already-running stack so the documented live
 acceptance includes the headline browser-token invariant.
 
@@ -37,6 +37,8 @@ What the backend live suite proves, by area:
 
 - **Token boundary:** `SEC-SPOOFED-IDENTITY-HEADERS`, `SEC-BROWSER-AUTHORIZATION-OVERWRITTEN`.
 - **Audience:** `SEC-NON-COMMERCE-AUD`.
+- **Back-channel logout:** `SEC-BACKCHANNEL-LOGOUT` (an IdP-initiated logout reaches auth-service
+  as an OIDC back-channel `logout_token` and ends the BFF session; the same cookie then gets 401).
 - **Gateway audit IP:** `SEC-AUDIT-IP-FROM-GATEWAY` (a forged `X-Forwarded-For` never reaches
   auth-service's audit log). auth-service trusts the leftmost entry, so this is a gateway property:
   APISIX 3.16 discards client `X-Forwarded-*` by default (no `trusted_addresses`), and the route
