@@ -19,7 +19,8 @@ verification harnesses that prove the boundaries still hold.
 
 ## What This Proves
 
-- The browser holds only an opaque `__Host` session cookie. Access tokens, refresh tokens, and
+- The browser holds only an opaque, HttpOnly session cookie (`__Host-sid` over HTTPS; a bare `sid`
+  over local HTTP). Access tokens, refresh tokens, and
   `id_token` never enter SPA-readable state.
 - APISIX resolves the session and injects the bearer token; services still validate the JWT
   themselves.
@@ -145,7 +146,7 @@ LIVE_ALL_SKIP_UP=1 sh scripts/verify-live-all.sh
 ```mermaid
 flowchart TD
   Start["/api request"] --> Gate1["Gate 1<br/>gateway session<br/>cookie -> server-side token"]
-  Gate1 --> Gate2["Gate 2<br/>service JWT<br/>issuer, signature, exp, aud"]
+  Gate1 --> Gate2["Gate 2<br/>service JWT<br/>signature, issuer, exp, aud, typ,<br/>BFF client (azp), non-blank sub"]
   Gate2 --> Gate3["Gate 3<br/>scope/role<br/>cart:write, orders:read, catalog:write"]
   Gate3 --> Owner["Cart/order only<br/>owner_sub check in application service"]
   Gate3 --> CatalogWrite["Catalog write<br/>catalog:write is sufficient"]
@@ -195,6 +196,7 @@ Those production concerns are documented in
 
 ## Docs
 
+- [docs/idea-in-plain-english.md](docs/idea-in-plain-english.md): the whole design, bottom-up, in plain English. Start here.
 - [docs/runbook.md](docs/runbook.md): local setup, verification, recovery, and disk guidance.
 - [docs/architecture.md](docs/architecture.md): components, diagrams, request path, trust boundaries.
 - [docs/authorization-model.md](docs/authorization-model.md): the three-gate ladder and IdP group roles.
