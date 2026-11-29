@@ -146,7 +146,7 @@ class CatalogApplicationServiceTest {
 
     assertThatThrownBy(() -> service.createProduct(principal("merchant"), createCommand()))
         .isInstanceOf(AuthorizationDeniedException.class)
-        .hasMessageContaining("missing required scope catalog:write");
+        .hasMessageContaining("missing required role catalog:write");
 
     assertThat(repository.saveCount()).isZero();
   }
@@ -156,13 +156,26 @@ class CatalogApplicationServiceTest {
     RecordingProductRepository repository = repository();
     CatalogApplicationService service = service(repository);
 
-    CatalogResult result = service.createProduct(principal("merchant", "catalog:write"), createCommand());
+    CatalogResult result = service.createProduct(merchant(), createCommand());
 
     assertThat(result.product().id()).isEqualTo(new ProductId("new-sku"));
     assertThat(result.trace().gate()).isEqualTo("scope");
     assertThat(result.trace().allowed()).isTrue();
     assertThat(repository.saveCount()).isEqualTo(1);
     assertThat(repository.findById(new ProductId("new-sku"))).isPresent();
+  }
+
+  @Test
+  void create_product_with_catalog_write_only_as_a_requestable_scope_is_denied() {
+    // A client-requestable scope that happens to be named catalog:write is not the merchant role.
+    RecordingProductRepository repository = repository();
+    CatalogApplicationService service = service(repository);
+
+    assertThatThrownBy(() -> service.createProduct(principal("alice", "catalog:write"), createCommand()))
+        .isInstanceOf(AuthorizationDeniedException.class)
+        .hasMessageContaining("missing required role catalog:write");
+
+    assertThat(repository.saveCount()).isZero();
   }
 
   @Test
@@ -175,7 +188,7 @@ class CatalogApplicationServiceTest {
             new ProductId(MUG_ID),
             updateCommand()))
         .isInstanceOf(AuthorizationDeniedException.class)
-        .hasMessageContaining("missing required scope catalog:write");
+        .hasMessageContaining("missing required role catalog:write");
 
     assertThat(repository.saveCount()).isZero();
   }
@@ -190,7 +203,7 @@ class CatalogApplicationServiceTest {
             new ProductId("does-not-exist"),
             updateCommand()))
         .isInstanceOf(AuthorizationDeniedException.class)
-        .hasMessageContaining("missing required scope catalog:write");
+        .hasMessageContaining("missing required role catalog:write");
 
     assertThat(repository.saveCount()).isZero();
   }
@@ -201,7 +214,7 @@ class CatalogApplicationServiceTest {
     CatalogApplicationService service = service(repository);
 
     CatalogResult result = service.updateProduct(
-        principal("merchant", "catalog:write"), new ProductId(MUG_ID), updateCommand());
+        merchant(), new ProductId(MUG_ID), updateCommand());
 
     assertThat(result.product().name().value()).isEqualTo("Updated Mug");
     assertThat(result.trace().gate()).isEqualTo("scope");
@@ -267,6 +280,11 @@ class CatalogApplicationServiceTest {
         new ProductName("Updated Mug"),
         Money.usd("13.00"),
         InventoryStatus.IN_STOCK);
+  }
+
+  // The merchant capability is an IdP-conferred ROLE (from /merchants group membership).
+  private static CommercePrincipal merchant() {
+    return new CommercePrincipal("merchant", Set.of(), Set.of("catalog:write"), "fingerprint-merchant");
   }
 
   private static CommercePrincipal principal(String subject, String... scopes) {

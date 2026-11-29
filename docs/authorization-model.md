@@ -25,10 +25,11 @@ that point; it chooses the right home for each fact.
 2. **Service JWT (Nimbus).** The service validates the injected JWT: signature against the IdP
    JWKS, `iss`, `exp`, and `aud=commerce-api`. A focused validator is used, not a framework
    resource server, so the accepted token shape is explicit.
-3. **Coarse scope/role.** The application service requires the operation's scope
-   (`cart:read`/`cart:write`, `catalog:write`, `orders:read`/`orders:write`). Scopes/roles come
-   from the token, conferred by IdP group membership, and answer whether the caller may perform
-   this kind of operation at all. This is the last platform gate.
+3. **Coarse scope/role.** The application service requires the operation's grant: an OAuth
+   **scope** (`cart:read`/`cart:write`, `orders:read`/`orders:write`) via
+   `ScopeAuthorizer.requireScope`, or an IdP-conferred **role** (`catalog:write`, from the merchant
+   group) via `ScopeAuthorizer.requireRole`. It answers whether the caller may perform this kind
+   of operation at all. This is the last platform gate.
 
 After gate 3, cart and order add one more check inside the application service - not a fourth
 platform gate, but a business rule on the resource itself: **intrinsic ownership**. The resource
@@ -55,6 +56,15 @@ This is the Entra/AD-groups model, and it maps cleanly onto the other major prov
 | Auth0 | permissions, or a namespaced roles claim | `permissions` / `https://ns/roles` |
 | Amazon Cognito | `cognito:groups` | `cognito:groups` |
 | Keycloak (local stand-in) | `realm_access.roles` | `realm_access.roles` |
+
+**Roles and scopes are separate grants, checked separately.** `CommercePrincipal` keeps the
+`scope` claim and the roles claim path in two sets, and gate 3 has two checks: `requireScope` and
+`requireRole`. They are not interchangeable because they are granted differently. A scope is
+requested by the client (and, on some IdPs, consented to by the user); a role is conferred only by
+an IdP administrator through group membership. If the two were merged, any requestable scope that
+happened to share a role's name (an admin adding a `catalog:write` client scope, or an Auth0/Okta
+API permission a user can consent to) would silently satisfy the merchant check. Keeping them apart
+makes each call site say which kind of grant it needs.
 
 The repo is provider-agnostic: it branches on standard OIDC claims, never on the provider brand.
 Keycloak is the local stand-in; the claim path is configuration, so a deployment on Entra, Okta,
@@ -83,6 +93,14 @@ Ownership of a cart or an order is *intrinsic* - it is a property of the resourc
 `owner_sub`), not a grant someone was given. The owner is single-holder, immutable, and equal to
 the authenticated token subject. So cart and order access is authorized as data, inside the
 application service:
+
+> **Where the subject comes from.** `owner_sub` is only as trustworthy as the token's `sub`. OIDC
+> defines `sub` as locally unique and never reassigned, so it must be the IdP's immutable user id,
+> never a mutable or non-unique user attribute (an attribute an admin can edit, or two users can
+> share, would let one user inherit another's carts and orders). The local realm emits `sub` with
+> Keycloak's `oidc-sub-mapper` (the user id) and pins seeded users' ids so fixtures can name their
+> owner; `authorization-server/tests/smoke.sh` fails if any mapper writes a user attribute onto
+> `sub`.
 
 - **Create a cart (first add-to-cart)**: the service resolves the caller's cart by subject; if
   none exists it generates the cart id server-side, sets `owner_sub` to the caller

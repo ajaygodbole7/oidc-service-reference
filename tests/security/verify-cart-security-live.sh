@@ -97,9 +97,10 @@ restore_default_auth() {
 reset_cart_service_for_dynamic_ownership() {
   info "clearing dynamically-provisioned carts so the server-generated-id case starts without an admin cart"
   # Postgres persists carts across runs, so recreating the container is not enough — remove any
-  # cart that is not a seeded fixture (alice/bob) so the first add mints a fresh server-side id.
+  # cart that is not a seeded fixture (alice-cart/bob-cart) so the first add mints a fresh
+  # server-side id. Keyed by fixture id, not owner: owners are IdP subjects (immutable user ids).
   docker compose exec -T postgres psql -U "${POSTGRES_USER:-commerce}" -d cart_db \
-    -c "DELETE FROM carts WHERE owner_sub NOT IN ('alice', 'bob')" >/dev/null 2>&1 || true
+    -c "DELETE FROM carts WHERE id NOT IN ('alice-cart', 'bob-cart')" >/dev/null 2>&1 || true
   docker compose up -d --no-build --force-recreate cart-service apisix >/dev/null
   wait_service_healthy cart-service
   docker compose restart apisix >/dev/null

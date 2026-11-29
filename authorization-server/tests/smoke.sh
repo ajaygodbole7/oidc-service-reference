@@ -80,10 +80,23 @@ assert(admin && admin.enabled === true, "missing enabled admin user");
 assert((alice.realmRoles || []).includes("user"), "alice must have user role");
 assert((admin.realmRoles || []).includes("user"), "admin must have user role");
 assert((admin.realmRoles || []).includes("admin"), "admin must have admin role");
-assert(((alice.attributes || {}).commerce_sub || []).includes("alice"),
-       "alice must have a stable commerce_sub (the subject used as the intrinsic owner identity)");
-assert(((admin.attributes || {}).commerce_sub || []).includes("admin"),
-       "admin must have a stable commerce_sub (the subject used as the intrinsic owner identity)");
+// The token subject is Keycloak's immutable user id (OIDC: sub is locally unique and never
+// reassigned). Seeded users pin that id so fixtures can name their owner_sub; no user attribute
+// may feed sub, because attributes are mutable and not unique.
+const expectedSubjects = {
+  alice: "a11ce000-0000-4000-8000-000000000001",
+  admin: "ad314000-0000-4000-8000-000000000002",
+  merchant: "3e5c4a47-0000-4000-8000-000000000003",
+};
+for (const [username, id] of Object.entries(expectedSubjects)) {
+  const user = users.get(username);
+  assert(user, `missing seeded user ${username}`);
+  assert(user.id === id, `${username} must pin its Keycloak user id (the token sub) to ${id}`);
+}
+for (const user of users.values()) {
+  assert(!("commerce_sub" in (user.attributes || {})),
+         `${user.username} must not carry a commerce_sub attribute (sub is the immutable user id)`);
+}
 
 assert(auth, "missing Auth Service client (commerce-auth)");
 assert(auth.publicClient === false, "Auth Service client must be confidential");
@@ -195,17 +208,17 @@ assert(audMapper.config["access.token.claim"] === "true",
 
 assert(rolesScope, "missing roles client scope");
 const subjectMapper = ((scopes.get("profile") || {}).protocolMappers || []).find(
-  (m) => m.config && m.config["claim.name"] === "sub"
+  (m) => m.protocolMapper === "oidc-sub-mapper"
 );
-assert(subjectMapper, "profile scope must map stable commerce subject to sub");
-assert(subjectMapper.protocolMapper === "oidc-usermodel-attribute-mapper",
-       "sub mapper must read the stable commerce_sub user attribute");
-assert(subjectMapper.config["user.attribute"] === "commerce_sub",
-       "sub mapper must read commerce_sub");
+assert(subjectMapper, "profile scope must emit sub from the immutable user id (oidc-sub-mapper)");
 assert(subjectMapper.config["access.token.claim"] === "true",
        "sub mapper must add sub to the access token");
-assert(subjectMapper.config["id.token.claim"] === "true",
-       "sub mapper must add sub to the ID token");
+for (const scope of scopes.values()) {
+  for (const mapper of scope.protocolMappers || []) {
+    assert(!(mapper.config && mapper.config["claim.name"] === "sub"),
+           `scope ${scope.name} must not map a user attribute or property onto sub`);
+  }
+}
 
 const realmRoleMapper = (rolesScope.protocolMappers || []).find(
   (m) => m.protocolMapper === "oidc-usermodel-realm-role-mapper"

@@ -25,6 +25,19 @@ public record DecisionTrace(
   }
 
   /**
+   * Bounded evidence for a gate-3 ROLE decision (an IdP-conferred capability such as
+   * {@code catalog:write}). Same gate as a scope check; the reason and evidence key say which kind of
+   * grant was required, so a trace never blurs a role into a scope.
+   */
+  public static DecisionTrace role(
+      boolean allowed, String role, String subject, String tokenFingerprint) {
+    return new DecisionTrace("scope", allowed, allowed ? "role_present" : "role_missing", Map.of(
+        "role", role,
+        "subject", subject,
+        "token_fingerprint", tokenFingerprint));
+  }
+
+  /**
    * Bounded evidence for an intrinsic-ownership decision (cart/order): access is an identity check
    * against the authenticated subject, not a relationship lookup. Values are plain identifiers only.
    */

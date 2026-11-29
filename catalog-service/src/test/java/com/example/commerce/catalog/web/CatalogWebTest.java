@@ -192,7 +192,7 @@ class CatalogWebTest {
         .andExpect(status().isForbidden())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.title").value("Forbidden"))
-        .andExpect(jsonPath("$.detail").value("missing required scope catalog:write"))
+        .andExpect(jsonPath("$.detail").value("missing required role catalog:write"))
         .andExpect(jsonPath("$.errorCode").value("AUTHORIZATION_DENIED"))
         .andExpect(jsonPath("$.type").value("https://errors.example.com/catalog/authorization-denied"));
 
@@ -214,7 +214,7 @@ class CatalogWebTest {
         .andExpect(status().isForbidden())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.title").value("Forbidden"))
-        .andExpect(jsonPath("$.detail").value("missing required scope catalog:write"))
+        .andExpect(jsonPath("$.detail").value("missing required role catalog:write"))
         .andExpect(jsonPath("$.errorCode").value("AUTHORIZATION_DENIED"))
         .andExpect(jsonPath("$.type").value("https://errors.example.com/catalog/authorization-denied"));
 
@@ -254,7 +254,7 @@ class CatalogWebTest {
   }
 
   private static CommercePrincipal principal() {
-    return new CommercePrincipal("merchant", Set.of("catalog:write"), "fingerprint-merchant");
+    return new CommercePrincipal("merchant", Set.of(), Set.of("catalog:write"), "fingerprint-merchant");
   }
 
   private static CommercePrincipal nonWriterPrincipal() {

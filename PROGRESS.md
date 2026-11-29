@@ -22,6 +22,22 @@ Every session must leave these sections populated:
 
 ## Current slice
 
+OIDC security fixes, Batch B — ACCEPTED 2026-11-29.
+- Token `sub` is Keycloak's immutable user id: realm `profile` scope uses `oidc-sub-mapper` (the
+  `commerce_sub` attribute mapper and attributes are gone); seeded user ids are pinned
+  (alice `a11ce000-0000-4000-8000-000000000001`, admin `ad314000-...-0002`, merchant
+  `3e5c4a47-...-0003`). Cart V2 / order V4 migrations re-own the alice seed rows (V1 untouched for
+  checksum stability). Realm smoke test fails if any mapper writes onto `sub`.
+- Roles and scopes are separate grants: `CommercePrincipal.roles()` + `ScopeAuthorizer.requireRole`;
+  catalog writes use `requireRole("catalog:write")`; a same-named scope is denied.
+Verified, watched: red-first; `verify-all.sh` EXIT 0; `verify-live-all.sh` EXIT 0; browser E2E 16
+passed / 2 skipped / 0 failed; DB shows V2/V4 applied and seed rows owned by alice's user id.
+Next: Batch C — azp pinned to the BFF client, audit-IP XFF overwrite at the gateway, catalog anonymous
+routes strip Cookie, Lua cookie first-wins, Postgres role credentials lockstep, bounded order 404
+echo, S2S missing scope -> 403.
+
+Earlier slice (historical):
+
 OIDC security fixes, Batch A — ACCEPTED 2026-11-28. From an independent four-reviewer cold read
 (human-directed scope: OIDC/OAuth security only; eCommerce correctness findings such as the cart
 version-guarded clear are parked in `git stash` and out of scope).
@@ -2094,3 +2110,5 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   Java/Spring). Human narrowed scope to OIDC/OAuth security. Implemented Batch A (session lifecycle,
   logout_hint cap, https guards, JWT edge tests + blank-sub fix). verify-all EXIT 0, verify-live-all
   EXIT 0, browser E2E 16/2 skipped/0 failed, all watched. Committed locally; stack torn down.
+- 2026-11-29 — Claude — Batch B (sub = immutable IdP user id; roles separate from scopes). Gates
+  watched green (static, live, browser E2E). Committed locally; stack torn down.

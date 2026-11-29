@@ -125,9 +125,11 @@ class CommerceJwtValidatorTest {
   }
 
   @Test
-  void merges_roles_from_configured_nested_claim_path_into_authorities() throws Exception {
-    // The merchant capability arrives as an IdP group -> realm role -> realm_access.roles
-    // array, NOT as an OAuth scope. It must satisfy the same gate-3 hasScope() check.
+  void roles_from_the_configured_claim_path_land_in_roles_not_scopes() throws Exception {
+    // The merchant capability arrives as an IdP group -> realm role -> realm_access.roles array,
+    // NOT as an OAuth scope. It is a role, kept in its own set: a role and a scope are different
+    // grants (a role is conferred by the IdP; a scope can be requested by the client and, on some
+    // IdPs, consented to by the user), so neither may stand in for the other.
     JWTClaimsSet claims = new JWTClaimsSet.Builder()
         .issuer(ISSUER)
         .audience(AUDIENCE)
@@ -139,10 +141,22 @@ class CommerceJwtValidatorTest {
         .build();
     CommercePrincipal principal = validator.validate(sign(signingKey, JOSEObjectType.JWT, claims));
 
+    assertThat(principal.hasRole("catalog:write")).isTrue();
+    assertThat(principal.hasScope("catalog:write")).isFalse();
+    assertThat(principal.scopes()).containsExactlyInAnyOrder("openid", "api.read");
+    assertThat(principal.roles()).containsExactlyInAnyOrder("user", "catalog:write");
+  }
+
+  @Test
+  void a_scope_named_like_a_role_does_not_confer_the_role() throws Exception {
+    // If an IdP ever offers a client scope (or a consentable API permission) literally named
+    // "catalog:write", any user could request it. That must not satisfy the merchant role gate.
+    JWTClaimsSet claims = base().claim("scope", "cart:read catalog:write").build();
+    CommercePrincipal principal = validator.validate(sign(signingKey, JOSEObjectType.JWT, claims));
+
     assertThat(principal.hasScope("catalog:write")).isTrue();
-    // scope-claim authorities and role-claim authorities land in the same set.
-    assertThat(principal.scopes())
-        .containsExactlyInAnyOrder("openid", "api.read", "user", "catalog:write");
+    assertThat(principal.hasRole("catalog:write")).isFalse();
+    assertThat(principal.roles()).isEmpty();
   }
 
   @Test
@@ -155,7 +169,8 @@ class CommerceJwtValidatorTest {
         .build();
     CommercePrincipal principal = validator.validate(sign(signingKey, JOSEObjectType.JWT, claims));
 
-    assertThat(principal.hasScope("catalog:write")).isFalse();
+    assertThat(principal.hasRole("catalog:write")).isFalse();
+    assertThat(principal.roles()).isEmpty();
     assertThat(principal.scopes()).containsExactlyInAnyOrder("cart:read", "cart:write");
   }
 
@@ -184,7 +199,8 @@ class CommerceJwtValidatorTest {
         .build();
     CommercePrincipal principal = noRoles.validate(sign(signingKey, JOSEObjectType.JWT, claims));
 
-    assertThat(principal.hasScope("catalog:write")).isFalse();
+    assertThat(principal.hasRole("catalog:write")).isFalse();
+    assertThat(principal.roles()).isEmpty();
     assertThat(principal.scopes()).containsExactlyInAnyOrder("cart:read", "cart:write");
   }
 
@@ -194,6 +210,7 @@ class CommerceJwtValidatorTest {
     CommercePrincipal principal =
         validator.validate(sign(signingKey, JOSEObjectType.JWT, base().build()));
     assertThat(principal.scopes()).containsExactlyInAnyOrder("cart:read", "cart:write");
+    assertThat(principal.roles()).isEmpty();
   }
 
   @Test
@@ -204,7 +221,7 @@ class CommerceJwtValidatorTest {
         .claim("groups", List.of("catalog:write"))
         .build();
     CommercePrincipal principal = oktaShape.validate(sign(signingKey, JOSEObjectType.JWT, claims));
-    assertThat(principal.hasScope("catalog:write")).isTrue();
+    assertThat(principal.hasRole("catalog:write")).isTrue();
   }
 
   @Test
@@ -219,7 +236,7 @@ class CommerceJwtValidatorTest {
 
     CommercePrincipal principal = auth0Shape.validate(sign(signingKey, JOSEObjectType.JWT, claims));
 
-    assertThat(principal.hasScope("catalog:write")).isTrue();
+    assertThat(principal.hasRole("catalog:write")).isTrue();
   }
 
   // --- algorithm / header / claim edge cases ---

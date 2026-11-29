@@ -55,7 +55,8 @@ class PostgresOrderRepositoryTest {
   void readsFlywaySeededOrderAndPersistsStatusChanges() {
     Order seeded = orderRepository.findById(new OrderId("alice-order")).orElseThrow();
 
-    assertThat(seeded.ownerSub()).isEqualTo("alice");
+    // Owned by alice's token subject: her immutable Keycloak user id (V4 re-owns the V1 seed).
+    assertThat(seeded.ownerSub()).isEqualTo("a11ce000-0000-4000-8000-000000000001");
     assertThat(seeded.lines()).hasSize(1);
     assertThat(seeded.total().amount()).isEqualByComparingTo("12.50");
 

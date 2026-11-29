@@ -44,7 +44,9 @@ class PostgresCartRepositoryTest {
 
   @Test
   void readsFlywaySeededCartByOwnerAndId() {
-    assertThat(repository.findByOwnerSub("alice"))
+    // The seed cart is owned by alice's token subject: her immutable Keycloak user id (V2 re-owns
+    // the V1 seed row from the old "alice" attribute value).
+    assertThat(repository.findByOwnerSub("a11ce000-0000-4000-8000-000000000001"))
         .get()
         .extracting(cart -> cart.id().value())
         .isEqualTo("alice-cart");

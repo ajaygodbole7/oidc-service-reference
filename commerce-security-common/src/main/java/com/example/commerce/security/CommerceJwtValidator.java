@@ -37,20 +37,20 @@ import org.jspecify.annotations.Nullable;
  *   <li>an explicit azp-on-multi-audience guard.</li>
  * </ul>
  *
- * <p>Gate-3 authorities come from two provider-agnostic sources, merged into one set on the
+ * <p>Gate-3 grants come from two provider-agnostic sources, kept in two separate sets on the
  * {@link CommercePrincipal}:
  * <ul>
- *   <li>the space-delimited OAuth {@code scope} claim (coarse OAuth scopes); and</li>
- *   <li>a role/group array reached by a <em>configurable claim path</em>
+ *   <li>{@code scopes}: the space-delimited OAuth {@code scope} claim; and</li>
+ *   <li>{@code roles}: a role/group array reached by a <em>configurable claim path</em>
  *       ({@code rolesClaimPath}). The path is exactly what varies across IdPs; the code
  *       does not: Keycloak {@code realm_access.roles}, Entra ID {@code roles} or
  *       {@code groups}, Okta {@code groups}, Cognito {@code cognito:groups}, Auth0 a
- *       namespaced claim like {@code https://app.example/roles}. Configure the path per
- *       provider; the authority merge is identical everywhere.</li>
+ *       namespaced claim like {@code https://app.example/roles}.</li>
  * </ul>
- * This is what lets a merchant's {@code catalog:write} capability arrive as IdP group
- * membership (Keycloak group -> realm role -> {@code realm_access.roles}) yet satisfy the
- * same gate-3 {@code hasScope("catalog:write")} check with no per-service code change.
+ * A merchant's {@code catalog:write} capability arrives as IdP group membership (Keycloak
+ * group -> realm role -> {@code realm_access.roles}) and is checked with
+ * {@code requireRole("catalog:write")}. It is deliberately NOT merged into the scopes: a scope
+ * is client-requestable, so a same-named scope must never satisfy a role check.
  *
  * <p>The path is fail-safe, not fail-open: a null/blank path, a missing claim, or a
  * non-array value yields no extra authorities (never a wildcard grant).
@@ -153,7 +153,11 @@ public final class CommerceJwtValidator implements TokenValidator {
       if (subject == null || subject.isBlank()) {
         throw new InvalidTokenException("user token has a blank subject");
       }
-      return new CommercePrincipal(subject, authorities(claims), fingerprint(token));
+      // Scopes and roles stay separate: the scope claim is requestable by the client, while the
+      // roles claim path carries what the IdP conferred via group membership. Merging them would
+      // let a same-named scope satisfy a role check (see CommercePrincipal).
+      return new CommercePrincipal(
+          subject, scopes(claims), rolesFromClaimPath(claims), fingerprint(token));
     } catch (InvalidTokenException e) {
       throw e;
     } catch (RuntimeException e) {
@@ -161,14 +165,6 @@ public final class CommerceJwtValidator implements TokenValidator {
     }
   }
 
-  // Gate-3 authorities = OAuth scopes UNION the roles/groups reached by the configured
-  // claim path. Merged into one set so hasScope() treats a group-conferred capability
-  // identically to a scope-conferred one.
-  private Set<String> authorities(JWTClaimsSet claims) {
-    Set<String> authorities = new LinkedHashSet<>(scopes(claims));
-    authorities.addAll(rolesFromClaimPath(claims));
-    return authorities;
-  }
 
   // Multi-audience tokens MUST carry azp — the OIDC structural signal for the authorized party, kept
   // explicit rather than delegated to a library default that has shifted between releases.

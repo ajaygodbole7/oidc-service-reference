@@ -107,7 +107,7 @@ class CommercePrincipalFilterTest {
     RecordingTokenValidator validator = new RecordingTokenValidator();
     validator.allowToken(
         "good-token",
-        new CommercePrincipal("merchant", Set.of("catalog:write"), "fingerprint-merchant"));
+        new CommercePrincipal("merchant", Set.of(), Set.of("catalog:write"), "fingerprint-merchant"));
     MockMvc mockMvc = mockMvc(validator);
 
     mockMvc.perform(post("/api/catalog/products")

@@ -98,8 +98,11 @@ Seeded local users:
 | User | Password | Role |
 | --- | --- | --- |
 | `alice` | `alice` | customer |
-| `bob` | `bob` | customer |
-| `merchant` | `merchant` | member of `/merchants`, receives `catalog:write` |
+| `admin` | `admin` | customer + `admin` realm role |
+| `merchant` | `merchant` | member of `/merchants`, receives the `catalog:write` role |
+
+Each user's token `sub` is their immutable Keycloak user id (pinned in the realm file so seed data
+can name its owner), never a user attribute.
 
 Local endpoints:
 

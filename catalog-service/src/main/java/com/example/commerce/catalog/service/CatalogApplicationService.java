@@ -69,6 +69,8 @@ public final class CatalogApplicationService {
   }
 
   private DecisionTrace requireCatalogWrite(CommercePrincipal principal) {
-    return scopeAuthorizer.requireScope(principal, CATALOG_WRITE);
+    // catalog:write is an IdP-conferred ROLE (merchants group), not a requestable scope: require the
+    // role explicitly so a same-named scope can never stand in for it.
+    return scopeAuthorizer.requireRole(principal, CATALOG_WRITE);
   }
 }

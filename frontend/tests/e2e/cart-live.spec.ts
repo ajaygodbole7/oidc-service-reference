@@ -13,10 +13,10 @@ type FetchResult = {
   readonly authenticate: string | null;
 };
 
-// The seeded cart owned by alice (Flyway V1__create_carts.sql:
-// INSERT INTO carts (id, owner_sub) VALUES ('alice-cart', 'alice'), ...). Cart ownership is
+// The seeded cart owned by alice (Flyway V1__create_carts.sql seeds 'alice-cart'; V2 sets its
+// owner_sub to alice's token subject, her immutable Keycloak user id). Cart ownership is
 // intrinsic (server-set owner_sub); a non-owner GET of this id must report 404 so ids cannot
-// be enumerated.
+// be enumerated. alice reading it with 200 proves the IdP subject flows end to end.
 const ALICE_CART_ID = "alice-cart";
 
 function loginAsAlice(page: Page): Promise<void> {
