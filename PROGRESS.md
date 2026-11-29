@@ -22,6 +22,16 @@ Every session must leave these sections populated:
 
 ## Current slice
 
+Session close-out 2026-11-29 — OIDC security review complete and PUSHED (origin/master = `db46a4a`).
+The independent cold read's OIDC/OAuth findings are all fixed (Batches A–C + back-channel logout
+check) or shown not to reproduce (audit IP: already mitigated by an APISIX default, now pinned).
+Live battery is 15 `SEC-*` checks, all green in watched runs. A plain-English explainer written by a
+fresh-context security reviewer is at `docs/idea-in-plain-english.md` (linked from README, "Start
+here"). Human decisions this session: OIDC security only (eCommerce fixes parked in `git stash`);
+infra/library version upgrades out of scope.
+
+Previous slice detail (historical):
+
 OIDC security fixes, Batch C — ACCEPTED 2026-11-29.
 - User tokens must be obtained by the BFF client: `CommerceJwtValidator` pins the authorized party
   (`azp`, else `client_id`) to `*.oidc.allowed-clients` (default `commerce-auth`) in cart/catalog/order.
@@ -459,6 +469,18 @@ bearer token, anonymous writes deny, authenticated non-merchant writes deny, and
 writes succeed only through `catalog:write` plus SpiceDB `store:main#manage`.
 
 ## Exact next action
+
+2026-11-29 close-out: nothing is in flight. If work resumes, pick ONE of (human to choose):
+1. Harden `frontend/tests/e2e/cart-live.spec.ts` SEC-NON-COMMERCE-AUD to wait for the SPA to settle
+   before `apiFetch` (one-off flake right after the harness restarts APISIX).
+2. Unify the 403 problem slug (`insufficient-scope` from S2S filters vs `authorization-denied` from
+   the global handler) — a small behavior change, not done.
+3. `AGENTS.md` "four primitives" wording for `commerce-security-common` is stale (module also holds
+   `ServiceJwtValidator`/`ServicePrincipal`/`SecretSentinel`); locked-rules file, human's call.
+Known, documented trade-off left as-is: sid rotation on every refresh (lost Set-Cookie -> silent
+logout after the 10 s grace). Do NOT start version upgrades or the parked cart fix unless asked.
+
+Older next-action notes (historical):
 
 2026-11-28: next is the APISIX `3.21.0-debian` upgrade slice on its own (update the pin + PLAN
 table + `verify-all.sh` HARNESS-PIN-APISIX, re-run `verify-api-gateway.sh` Lua parity and the full
@@ -1389,6 +1411,11 @@ verification.
 
 ## Blockers
 
+- (2026-11-29) None blocking. Host toolchain on this machine: Temurin 26.0.2.1 via SDKMAN
+  (`JAVA_HOME=$HOME/.sdkman/candidates/java/26.0.2.1+1-tem`), Node 26.3.0 via fnm, pnpm 11.7.0 via
+  Corepack, Docker via Colima (6 CPU / 12 GiB), compose plugin linked in `~/.docker/cli-plugins`.
+  Enterprise managed settings force an approval prompt for every `docker` command (a local allow rule
+  cannot override it), so live gates need a human to approve prompts. Git remote is SSH.
 - Docker is available with escalation from this shell. Non-escalated Docker socket access is still
   sandbox-blocked, so use the approved/escalated path for Testcontainers, APISIX Lua parity, and
   compose inspection.
@@ -1418,6 +1445,11 @@ verification.
   failure that disappeared when rerun sequentially.
 
 ## Session handoff
+
+2026-11-29 close-out: tree clean, master == origin/master (`db46a4a`). Read
+`docs/idea-in-plain-english.md` first for the design. All gates were green in watched runs
+(`verify-all.sh`, `verify-live-all.sh` with 15 SEC checks, browser E2E 16/2 skipped/0 failed). The
+stack is torn down. See "Exact next action" for the three optional follow-ups.
 
 2026-07-05 heavy live acceptance is green from a cold Docker state. The first rerun exposed the stale
 Postgres dev-volume credential problem (`catalog_app` auth failure); the human directed Docker cleanup
@@ -2157,3 +2189,7 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   same cookie must get 401. Audit evidence `backchannel_logout_succeeded reason=session_deleted`; red
   proof by pointing commerce-auth's backchannel.logout.url elsewhere (check FAILs), then restored (PASS).
   verify-live-all EXIT 0 (15 SEC checks), verify-all EXIT 0. No application code changed.
+- 2026-11-29 — Claude — added `docs/idea-in-plain-english.md` (fresh-context security-expert cold
+  read, checked against code) and fixed the doc drift it found (catalog case catalog, README cookie +
+  gate-2 lines). Pushed `7d3cd7b` and `db46a4a`; switched `origin` to SSH. Session closed with the
+  stack down and nothing in flight.
