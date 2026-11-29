@@ -38,7 +38,7 @@ class SecretSentinelGuard {
 
   @PostConstruct
   void validateOnStartup() {
-    requireHttpsJwksOutsideLocalProfile();
+    requireHttpsOutboundUrisOutsideLocalProfile();
 
     String datasourcePassword = env.getProperty("spring.datasource.password");
     String paymentClientSecret = env.getProperty("order.payment.client-secret");
@@ -74,22 +74,25 @@ class SecretSentinelGuard {
   }
 
   /**
-   * Fail closed on a plaintext-http JWKS endpoint outside an explicit local profile. The token
-   * validator fetches this key set over the network for every inbound token, so http:// exposes it
-   * to on-path tampering. Local dev talks to Keycloak over {@code http://keycloak:8080}, so a local
-   * profile keeps http allowed.
+   * Fail closed on any plaintext-http outbound URI outside an explicit local profile. Each one either
+   * carries a credential or returns data the service trusts: the JWKS validates every inbound token,
+   * the token-uris receive the confidential client secret, and the cart/payment URIs receive the S2S
+   * bearer. Local dev talks to Keycloak and the services over the compose network's http, so a local
+   * profile keeps http allowed. A configured-but-empty value fails; only an unset property is skipped.
    */
-  private void requireHttpsJwksOutsideLocalProfile() {
+  private void requireHttpsOutboundUrisOutsideLocalProfile() {
     if (SecretSentinel.isLocalProfile(env.getActiveProfiles())) {
       return;
     }
-    // Match cart/catalog: a configured (non-null) jwks-uri that is not https fails closed, including
-    // an empty string. Only an entirely unset property is skipped.
-    String jwksUri = env.getProperty("order.oidc.jwks-uri");
-    if (jwksUri != null && !jwksUri.regionMatches(true, 0, "https://", 0, 8)) {
-      throw new IllegalStateException(
-          "Refusing to fetch JWKS over a non-HTTPS URL (" + jwksUri + ") outside a local profile. "
-              + "Set ORDER_OIDC_JWKS_URI to an https:// URL.");
-    }
+    requireHttps("order.oidc.jwks-uri", "ORDER_OIDC_JWKS_URI");
+    requireHttps("order.cart.token-uri", "ORDER_CART_TOKEN_URI");
+    requireHttps("order.cart.snapshot-uri", "ORDER_CART_SNAPSHOT_URI");
+    requireHttps("order.cart.clear-uri", "ORDER_CART_CLEAR_URI");
+    requireHttps("order.payment.token-uri", "ORDER_PAYMENT_TOKEN_URI");
+    requireHttps("order.payment.authorize-uri", "ORDER_PAYMENT_AUTHORIZE_URI");
+  }
+
+  private void requireHttps(String property, String envVar) {
+    SecretSentinel.requireHttps(property, env.getProperty(property), envVar);
   }
 }

@@ -56,7 +56,7 @@ class BackChannelLogoutControllerTest {
     SessionRecord session = session("alice", idTokenWithSid("idp-sid-1"));
     stateStore.put("sess:local-sid-1", TestBeans.JSON.encode(session), Duration.ofMinutes(30));
     new SessionIndexes(stateStore, TestBeans.JSON)
-        .index("local-sid-1", session);
+        .index("local-sid-1", session, Duration.ofMinutes(30));
 
     mockMvc.perform(post("/backchannel-logout")
             .contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -82,7 +82,7 @@ class BackChannelLogoutControllerTest {
         Map.of("sub", "alice"));
     stateStore.put("sess:local-sid-1", TestBeans.JSON.encode(session), Duration.ofMinutes(30));
     new SessionIndexes(stateStore, TestBeans.JSON)
-        .index("local-sid-1", session);
+        .index("local-sid-1", session, Duration.ofMinutes(30));
 
     mockMvc.perform(post("/backchannel-logout")
             .contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -99,9 +99,9 @@ class BackChannelLogoutControllerTest {
     SessionRecord second = session("alice", "also-not-a-jwt");
     SessionIndexes indexes = new SessionIndexes(stateStore, TestBeans.JSON);
     stateStore.put("sess:local-sid-a", TestBeans.JSON.encode(first), Duration.ofMinutes(30));
-    indexes.index("local-sid-a", first);
+    indexes.index("local-sid-a", first, Duration.ofMinutes(30));
     stateStore.put("sess:local-sid-b", TestBeans.JSON.encode(second), Duration.ofMinutes(30));
-    indexes.index("local-sid-b", second);
+    indexes.index("local-sid-b", second, Duration.ofMinutes(30));
 
     mockMvc.perform(post("/backchannel-logout")
             .contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -119,9 +119,9 @@ class BackChannelLogoutControllerTest {
     SessionRecord second = session("alice", idTokenWithSid("idp-sid-2"));
     SessionIndexes indexes = new SessionIndexes(stateStore, TestBeans.JSON);
     stateStore.put("sess:local-sid-1", TestBeans.JSON.encode(first), Duration.ofMinutes(30));
-    indexes.index("local-sid-1", first);
+    indexes.index("local-sid-1", first, Duration.ofMinutes(30));
     stateStore.put("sess:local-sid-2", TestBeans.JSON.encode(second), Duration.ofMinutes(30));
-    indexes.index("local-sid-2", second);
+    indexes.index("local-sid-2", second, Duration.ofMinutes(30));
 
     mockMvc.perform(post("/backchannel-logout")
             .contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -141,7 +141,7 @@ class BackChannelLogoutControllerTest {
     SessionRecord session = session("alice", idTokenWithSid("idp-sid-1"));
     stateStore.put("sess:local-sid-1", TestBeans.JSON.encode(session), Duration.ofMinutes(30));
     new SessionIndexes(stateStore, TestBeans.JSON)
-        .index("local-sid-1", session);
+        .index("local-sid-1", session, Duration.ofMinutes(30));
 
     mockMvc.perform(post("/backchannel-logout")
             .contentType(MediaType.APPLICATION_FORM_URLENCODED)
@@ -173,7 +173,7 @@ class BackChannelLogoutControllerTest {
     // deletion — turned a failed delete into a permanent fail-open.)
     SessionRecord session = session("alice", idTokenWithSid("idp-sid-1"));
     stateStore.put("sess:local-sid-1", TestBeans.JSON.encode(session), Duration.ofMinutes(30));
-    new SessionIndexes(stateStore, TestBeans.JSON).index("local-sid-1", session);
+    new SessionIndexes(stateStore, TestBeans.JSON).index("local-sid-1", session, Duration.ofMinutes(30));
 
     // First delivery: deletion fails once. The exception surfaces; either way the
     // session must SURVIVE and no replay marker may be written.

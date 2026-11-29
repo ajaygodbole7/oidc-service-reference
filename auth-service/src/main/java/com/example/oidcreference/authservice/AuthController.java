@@ -327,7 +327,14 @@ class AuthController {
 
     Duration sessionTtl = session.nextTtl(props.sessionIdleTtl());
     stateStore.put("sess:" + sid, json.encode(session), sessionTtl);
-    sessionIndexes.index(sid, session);
+    sessionIndexes.index(sid, session, props.sessionIdleTtl());
+    // Session-fixation / step-up hygiene: a login always mints a NEW sid, and the session
+    // behind whatever sid this browser presented must die with it. Otherwise a planted or
+    // stolen pre-login sid stays valid alongside the new one, and after a step-up the old
+    // session keeps its stale auth_time. (deleteLocalSession tolerates an unknown sid.)
+    sessionId(request)
+        .filter(previousSid -> !previousSid.equals(sid))
+        .ifPresent(this::deleteSession);
     var savedRequest = normalizeSavedRequest(transaction.savedRequest());
 
     // Cookie Max-Age is the ABSOLUTE ceiling, not the idle TTL. The cookies
@@ -434,6 +441,15 @@ class AuthController {
   ResponseEntity<?> logout(HttpServletRequest request) {
     Optional<String> sid = sessionId(request);
     Optional<SessionRecord> session = sid.flatMap(this::session);
+    if (session.isEmpty()) {
+      // The logout may have raced a refresh-rotation: the browser still sends the OLD sid
+      // while the live session already moved to its successor (rotated:{old} -> new, short
+      // grace). Treat that as the live session — a full, CSRF-checked logout — otherwise the
+      // rotated session survives "Sign out" and the in-flight API response re-installs its
+      // cookie. CSRF stays bound to the sid the browser presented (the XSRF token it holds
+      // was issued for that sid), and deleteSession(old) follows the breadcrumb to delete new.
+      session = sid.flatMap(sessionIndexes::rotatedSuccessor).flatMap(this::session);
+    }
     if (session.isEmpty()) {
       String continuation = logoutContinuation(
           request,

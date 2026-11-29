@@ -545,8 +545,9 @@ class AuthControllerTest {
         .as("the session key itself keeps the sliding idle TTL")
         .isEqualTo(Duration.ofSeconds(1800));
     assertThat(stateStore.ttl("logout_hint:" + sid))
-        .as("logout-hint index must survive until the absolute ceiling")
-        .isBetween(Duration.ofSeconds(28790), Duration.ofSeconds(28800));
+        .as("the id_token copy behind logout_hint is capped at the idle window, not the "
+            + "absolute ceiling, so a stale sid cannot yield the id_token for hours")
+        .isLessThanOrEqualTo(Duration.ofSeconds(1800));
     assertThat(stateStore.ttl("sub_sessions:alice"))
         .as("subject index must survive until the absolute ceiling")
         .isBetween(Duration.ofSeconds(28790), Duration.ofSeconds(28800));
@@ -1265,6 +1266,85 @@ class AuthControllerTest {
   }
 
   @Test
+  void logoutWithAJustRotatedSidTerminatesTheLiveSuccessorSession() throws Exception {
+    // A refresh rotated the sid (sess:old -> sess:new, breadcrumb rotated:old -> new)
+    // while the user's logout was in flight carrying the OLD cookie. Logout must
+    // terminate the LIVE successor, or the rotated session survives "Sign out" and the
+    // in-flight API response re-installs its cookie.
+    Cookie successor = createSessionCookie("rotated-new-sid", "access-token-1",
+        Instant.now().plusSeconds(300));
+    stateStore.put("rotated:rotated-old-sid", successor.getValue(), Duration.ofSeconds(10));
+    String csrf = signCsrfToken("rotated-logout-value", "rotated-old-sid");
+
+    MvcResult logout = mockMvc.perform(post("/auth/logout")
+            .accept(MediaType.APPLICATION_JSON)
+            .cookie(new Cookie("sid", "rotated-old-sid"), new Cookie("XSRF-TOKEN", csrf))
+            .header("X-XSRF-TOKEN", csrf)
+            .header("Host", "127.0.0.1:5173")
+            .header("X-Forwarded-Proto", "http")
+            .header("X-Forwarded-Host", "127.0.0.1:5173"))
+        .andExpect(status().isOk())
+        .andReturn();
+
+    assertThat(stateStore.get("sess:rotated-new-sid"))
+        .as("the rotated successor session must not survive logout")
+        .isEmpty();
+    assertThat(stateStore.members("sub_sessions:alice")).doesNotContain("rotated-new-sid");
+
+    // It is a full logout of the live session, so the IdP redirect still carries
+    // id_token_hint (from the live session record).
+    java.util.regex.Matcher m = java.util.regex.Pattern
+        .compile("/auth/logout/continue\\?lc=([^\"\\\\]+)")
+        .matcher(logout.getResponse().getContentAsString());
+    assertThat(m.find()).isTrue();
+    mockMvc.perform(get("/auth/logout/continue").param("lc", m.group(1)))
+        .andExpect(status().isFound())
+        .andExpect(header().string(HttpHeaders.LOCATION,
+            org.hamcrest.Matchers.containsString("id_token_hint=id-token-1")));
+  }
+
+  @Test
+  void logoutWithAJustRotatedSidStillRequiresCsrf() throws Exception {
+    Cookie successor = createSessionCookie("rotated-new-sid-2", "access-token-1",
+        Instant.now().plusSeconds(300));
+    stateStore.put("rotated:rotated-old-sid-2", successor.getValue(), Duration.ofSeconds(10));
+
+    mockMvc.perform(post("/auth/logout")
+            .cookie(new Cookie("sid", "rotated-old-sid-2")))
+        .andExpect(status().isForbidden());
+
+    assertThat(stateStore.get("sess:rotated-new-sid-2"))
+        .as("a CSRF-less logout must not terminate the live successor")
+        .isPresent();
+  }
+
+  @Test
+  void callbackInvalidatesThePreviousSessionTheBrowserPresented() throws Exception {
+    // A fresh login (or step-up) mints a new sid. The session behind the browser's
+    // previous sid must die with it: otherwise a pre-login sid an attacker planted or
+    // stole stays valid, and a pre-step-up session keeps its stale auth_time.
+    Cookie previous = createSessionCookie("pre-login-sid", "access-token-1",
+        Instant.now().plusSeconds(300));
+    String state = "state-replaces-previous";
+    storeTransaction(state, "/");
+
+    MvcResult result = mockMvc.perform(get("/auth/callback/idp")
+            .param("code", "code-1")
+            .param("state", state)
+            .cookie(txCookie(state), previous))
+        .andExpect(status().isFound())
+        .andReturn();
+
+    String newSid = result.getResponse().getCookie("sid").getValue();
+    assertThat(newSid).isNotEqualTo("pre-login-sid");
+    assertThat(stateStore.get("sess:" + newSid)).isPresent();
+    assertThat(stateStore.get("sess:pre-login-sid"))
+        .as("the previous session must be invalidated by the new login")
+        .isEmpty();
+    assertThat(stateStore.members("sub_sessions:alice")).doesNotContain("pre-login-sid");
+  }
+
+  @Test
   void logoutWithoutKnownSessionStillDrivesIdpLogout() throws Exception {
     Cookie sid = createSessionCookie("stale-sid", "access-token-1", Instant.now().plusSeconds(300));
     stateStore.delete("sess:" + sid.getValue());
@@ -1399,7 +1479,7 @@ class AuthControllerTest {
         createdAt,
         Map.of("sub", "alice"));
     stateStore.put("sess:" + sid, TestBeans.JSON.encode(session), Duration.ofMinutes(30));
-    new SessionIndexes(stateStore, TestBeans.JSON).index(sid, session);
+    new SessionIndexes(stateStore, TestBeans.JSON).index(sid, session, Duration.ofMinutes(30));
     return new Cookie("sid", sid);
   }
 

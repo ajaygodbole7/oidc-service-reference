@@ -86,4 +86,20 @@ class SecretSentinelGuardTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("CART_DATASOURCE_PASSWORD");
   }
+
+  @Test
+  void refusesToStart_whenCatalogPriceSourceIsHttp_underNonLocalProfile() {
+    // cart trusts the catalog's response as the authoritative unit price, so an http catalog
+    // endpoint outside a local profile lets an on-path attacker set prices.
+    var env = new MockEnvironment();
+    env.setActiveProfiles("staging");
+    env.setProperty("spring.datasource.password", "real-password");
+    env.setProperty("cart.oidc.jwks-uri", HTTPS_JWKS);
+    env.setProperty("cart.internal.jwks-uri", HTTPS_JWKS);
+    env.setProperty("cart.catalog.base-url", "http://catalog-service:8084");
+
+    assertThatThrownBy(() -> new SecretSentinelGuard(env).validateOnStartup())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("CART_CATALOG_BASE_URL");
+  }
 }

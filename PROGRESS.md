@@ -22,6 +22,27 @@ Every session must leave these sections populated:
 
 ## Current slice
 
+OIDC security fixes, Batch A — ACCEPTED 2026-11-28. From an independent four-reviewer cold read
+(human-directed scope: OIDC/OAuth security only; eCommerce correctness findings such as the cart
+version-guarded clear are parked in `git stash` and out of scope).
+- Logout with a just-rotated sid now follows `rotated:{old}` to the live successor and runs the full
+  CSRF-checked logout (previously the rotated session survived "Sign out").
+- A new login/step-up deletes the session behind the sid the browser presented (session fixation /
+  stale `auth_time`).
+- `logout_hint` (server-side id_token copy, read only for an already-dead session) is capped at the
+  idle window instead of the 8 h absolute lifetime; `idp_sid`/`sub_sessions` keep the absolute TTL.
+  Deliberately kept: a logout just after idle expiry still sends `id_token_hint`.
+- `SecretSentinel.requireHttps`: outside local profiles every credential-bearing or trusted outbound
+  URI must be https (order token/snapshot/clear/authorize URIs, cart catalog price source).
+- New JWT edge-case tests (alg=none, HS256 keyed with the RSA public key, missing typ, future nbf,
+  missing sub); they exposed that a blank `sub` was accepted — `CommerceJwtValidator` now rejects it.
+Verified, watched: red-first for every behavior change; `verify-all.sh` EXIT 0; `verify-live-all.sh`
+EXIT 0 (all SEC gates); full browser E2E 16 passed / 2 skipped / 0 failed.
+Next: Batch B — `sub` from Keycloak's immutable user id (replace the `commerce_sub` attribute mapper)
+and separate roles from scopes (`requireRole("catalog:write")`).
+
+Earlier slice (historical):
+
 Infra-image upgrade slice (low-risk batch) — ACCEPTED 2026-11-28. Human-directed after a registry
 check (Docker Hub + quay.io, 2026-11-28) found every infra pin behind. Bumped: Keycloak `26.6.3` ->
 `26.8.2` (both compose files), Valkey `9.1.0` -> `9.2.1`, Postgres `18.4` -> `18.7` (same major, so
@@ -2069,3 +2090,7 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   Keycloak 26.8.2, Valkey 9.2.1, Postgres 18.7, exact Temurin `26.0.2.1_1` base tags. Pin checks red
   first, then `verify-all.sh` EXIT 0 and cold `verify-live-all.sh` EXIT 0, both watched. Committed
   locally, stack torn down with `scripts/down.sh`. APISIX 3.21 and Postgres 19 deferred.
+- 2026-11-28 — Claude — ran four independent cold-read reviews (OAuth/BFF, JWT/authz, domain,
+  Java/Spring). Human narrowed scope to OIDC/OAuth security. Implemented Batch A (session lifecycle,
+  logout_hint cap, https guards, JWT edge tests + blank-sub fix). verify-all EXIT 0, verify-live-all
+  EXIT 0, browser E2E 16/2 skipped/0 failed, all watched. Committed locally; stack torn down.

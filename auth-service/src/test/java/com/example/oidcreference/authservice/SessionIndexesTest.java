@@ -55,7 +55,7 @@ class SessionIndexesTest {
               Thread.currentThread().interrupt();
               throw new IllegalStateException(e);
             }
-            indexes.index("local-sid-" + i, sessionForSubject("alice"));
+            indexes.index("local-sid-" + i, sessionForSubject("alice"), Duration.ofMinutes(30));
           }))
           .toList();
       start.countDown();
@@ -82,9 +82,9 @@ class SessionIndexesTest {
     SessionRecord first = sessionForSubject("alice");
     SessionRecord second = sessionForSubject("alice");
     store.put("sess:local-sid-1", JSON.encode(first), Duration.ofMinutes(30));
-    indexes.index("local-sid-1", first);
+    indexes.index("local-sid-1", first, Duration.ofMinutes(30));
     store.put("sess:local-sid-2", JSON.encode(second), Duration.ofMinutes(30));
-    indexes.index("local-sid-2", second);
+    indexes.index("local-sid-2", second, Duration.ofMinutes(30));
 
     // Deleting one local session SREMs just its member from the subject index.
     indexes.deleteLocalSession("local-sid-1");
@@ -118,9 +118,9 @@ class SessionIndexesTest {
     InMemoryStateStore store = new InMemoryStateStore();
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     store.put("sess:local-sid-1", JSON.encode(sessionForSubject("alice")), Duration.ofMinutes(30));
-    indexes.index("local-sid-1", sessionForSubject("alice"));
+    indexes.index("local-sid-1", sessionForSubject("alice"), Duration.ofMinutes(30));
     store.put("sess:local-sid-2", JSON.encode(sessionForSubject("alice")), Duration.ofMinutes(30));
-    indexes.index("local-sid-2", sessionForSubject("alice"));
+    indexes.index("local-sid-2", sessionForSubject("alice"), Duration.ofMinutes(30));
 
     int deleted = indexes.deleteBySubject("alice");
 
@@ -141,9 +141,9 @@ class SessionIndexesTest {
     SessionRecord first = sessionWithIdpSid("alice", "kc-1");
     SessionRecord second = sessionWithIdpSid("alice", "kc-1");
     store.put("sess:local-1", JSON.encode(first), Duration.ofMinutes(30));
-    indexes.index("local-1", first);
+    indexes.index("local-1", first, Duration.ofMinutes(30));
     store.put("sess:local-2", JSON.encode(second), Duration.ofMinutes(30));
-    indexes.index("local-2", second);
+    indexes.index("local-2", second, Duration.ofMinutes(30));
 
     int deleted = indexes.deleteByIdpSid("kc-1");
 
@@ -165,7 +165,7 @@ class SessionIndexesTest {
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     SessionRecord first = sessionWithIdpSid("alice", "kc-1");
     store.put("sess:first", JSON.encode(first), Duration.ofMinutes(30));
-    indexes.index("first", first);
+    indexes.index("first", first, Duration.ofMinutes(30));
 
     int deleted = indexes.deleteByIdpSid("kc-1");
 
@@ -183,7 +183,7 @@ class SessionIndexesTest {
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     SessionRecord first = sessionForSubject("alice");
     store.put("sess:first", JSON.encode(first), Duration.ofMinutes(30));
-    indexes.index("first", first);
+    indexes.index("first", first, Duration.ofMinutes(30));
 
     int deleted = indexes.deleteBySubject("alice");
 
@@ -202,7 +202,7 @@ class SessionIndexesTest {
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     SessionRecord session = sessionWithIdpSid("alice", "kc-1");
     store.put("sess:local-1", JSON.encode(session), Duration.ofMinutes(30));
-    indexes.index("local-1", session);
+    indexes.index("local-1", session, Duration.ofMinutes(30));
 
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> indexes.deleteByIdpSid("kc-1"))
         .isInstanceOf(IllegalStateException.class)
@@ -223,7 +223,7 @@ class SessionIndexesTest {
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     SessionRecord good = sessionForSubject("alice");
     store.put("sess:good", JSON.encode(good), Duration.ofMinutes(30));
-    indexes.index("good", good);
+    indexes.index("good", good, Duration.ofMinutes(30));
     store.put("sess:corrupt", "{not-json", Duration.ofMinutes(30));
     store.addToSet("sub_sessions:alice", "corrupt", Duration.ofMinutes(30));
 
@@ -244,7 +244,7 @@ class SessionIndexesTest {
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     SessionRecord first = sessionForSubject("alice");
     store.put("sess:first", JSON.encode(first), Duration.ofMinutes(30));
-    indexes.index("first", first);
+    indexes.index("first", first, Duration.ofMinutes(30));
 
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> indexes.deleteBySubject("alice"))
         .isInstanceOf(IllegalStateException.class)
@@ -262,15 +262,51 @@ class SessionIndexesTest {
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     SessionRecord longLived = sessionWithAbsoluteExpiry("alice", Instant.now().plusSeconds(3600));
     store.put("sess:s1", JSON.encode(longLived), Duration.ofSeconds(3600));
-    indexes.index("s1", longLived);
+    indexes.index("s1", longLived, Duration.ofMinutes(30));
     SessionRecord shortLived = sessionWithAbsoluteExpiry("alice", Instant.now().plusSeconds(10));
     store.put("sess:s2", JSON.encode(shortLived), Duration.ofSeconds(10));
-    indexes.index("s2", shortLived);
+    indexes.index("s2", shortLived, Duration.ofMinutes(30));
 
     assertThat(store.ttl("sub_sessions:alice"))
         .as("the subject index TTL must not shrink below the long-lived session")
         .isGreaterThan(Duration.ofSeconds(60));
     assertThat(store.members("sub_sessions:alice")).containsExactlyInAnyOrder("s1", "s2");
+  }
+
+  // --- logout_hint lifetime ---------------------------------------------------
+
+  @Test
+  void logoutHintIsCappedAtTheIdleWindowWhileRevocationIndexesKeepTheAbsoluteLifetime() {
+    // logout_hint holds a copy of the id_token so a logout arriving just after the
+    // session died can still send id_token_hint. It must not outlive the session by
+    // hours: a stale sid cookie would otherwise keep yielding the id_token for the
+    // whole absolute lifetime. The revocation indexes (sub_sessions / idp_sid) are
+    // different — they must survive to the absolute ceiling for back-channel logout.
+    InMemoryStateStore store = new InMemoryStateStore();
+    SessionIndexes indexes = new SessionIndexes(store, JSON);
+    SessionRecord session = sessionWithIdpSid("alice", "kc-hint");
+
+    indexes.index("local-hint", session, Duration.ofMinutes(30));
+
+    assertThat(store.ttl("logout_hint:local-hint"))
+        .as("hint capped at the idle window")
+        .isLessThanOrEqualTo(Duration.ofMinutes(30));
+    assertThat(store.ttl("sub_sessions:alice"))
+        .as("revocation index still lives to the absolute ceiling")
+        .isGreaterThan(Duration.ofHours(1));
+  }
+
+  @Test
+  void rotationRewritesTheLogoutHintWithTheIdleCap() {
+    InMemoryStateStore store = new InMemoryStateStore();
+    SessionIndexes indexes = new SessionIndexes(store, JSON);
+    SessionRecord session = sessionWithIdpSid("alice", "kc-hint-rot");
+    indexes.index("hint-old", session, Duration.ofMinutes(30));
+
+    indexes.rotate("hint-old", "hint-new", session, Duration.ofMinutes(30));
+
+    assertThat(store.ttl("logout_hint:hint-new")).isLessThanOrEqualTo(Duration.ofMinutes(30));
+    assertThat(store.ttl("idp_sid:kc-hint-rot")).isGreaterThan(Duration.ofHours(1));
   }
 
   // --- A6: sid rotation (rotate) + the breadcrumb-follow on logout -----------
@@ -280,10 +316,10 @@ class SessionIndexesTest {
     InMemoryStateStore store = new InMemoryStateStore();
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     SessionRecord session = sessionWithIdpSid("alice", "kc-1");
-    indexes.index("old", session);
+    indexes.index("old", session, Duration.ofMinutes(30));
     assertThat(store.members("idp_sid:kc-1")).containsExactly("old");
 
-    boolean rotated = indexes.rotate("old", "new", session);
+    boolean rotated = indexes.rotate("old", "new", session, Duration.ofMinutes(30));
 
     assertThat(rotated).isTrue();
     assertThat(store.members("idp_sid:kc-1")).as("idp_sid repointed").containsExactly("new");
@@ -311,11 +347,11 @@ class SessionIndexesTest {
         "access-token", "refresh-token", jwtWithSid("kc-shared"),
         now.plusSeconds(300), now.plusSeconds(1800), now,
         now.plusSeconds(10), now, Map.of("sub", "alice"));
-    indexes.index("long", longLived);
-    indexes.index("short", shortLived);
+    indexes.index("long", longLived, Duration.ofMinutes(30));
+    indexes.index("short", shortLived, Duration.ofMinutes(30));
     assertThat(store.members("idp_sid:kc-shared")).containsExactlyInAnyOrder("long", "short");
 
-    boolean rotated = indexes.rotate("short", "short-new", shortLived);
+    boolean rotated = indexes.rotate("short", "short-new", shortLived, Duration.ofMinutes(30));
 
     assertThat(rotated).isTrue();
     assertThat(store.members("idp_sid:kc-shared")).containsExactlyInAnyOrder("long", "short-new");
@@ -331,9 +367,9 @@ class SessionIndexesTest {
     InMemoryStateStore store = new InMemoryStateStore();
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     SessionRecord session = sessionForSubject("alice"); // idToken == null
-    indexes.index("old", session);
+    indexes.index("old", session, Duration.ofMinutes(30));
 
-    boolean rotated = indexes.rotate("old", "new", session);
+    boolean rotated = indexes.rotate("old", "new", session, Duration.ofMinutes(30));
 
     assertThat(rotated).isTrue();
     assertThat(store.members("sub_sessions:alice")).containsExactly("new");
@@ -345,10 +381,10 @@ class SessionIndexesTest {
     InMemoryStateStore store = new InMemoryStateStore();
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     SessionRecord session = sessionWithIdpSid("alice", "kc-1");
-    indexes.index("old", session);
+    indexes.index("old", session, Duration.ofMinutes(30));
     store.delete("idp_sid:kc-1"); // logout already cleared the whole set
 
-    boolean rotated = indexes.rotate("old", "new", session);
+    boolean rotated = indexes.rotate("old", "new", session, Duration.ofMinutes(30));
 
     assertThat(rotated).as("swap-if-present fails -> rotation aborts").isFalse();
     assertThat(store.members("idp_sid:kc-1")).as("not resurrected by the rotation").isEmpty();
@@ -362,10 +398,10 @@ class SessionIndexesTest {
     InMemoryStateStore store = new InMemoryStateStore();
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     SessionRecord session = sessionWithIdpSid("alice", "kc-1");
-    indexes.index("old", session);
+    indexes.index("old", session, Duration.ofMinutes(30));
     store.removeFromSet("idp_sid:kc-1", "old"); // logout removed just this member
 
-    boolean rotated = indexes.rotate("old", "new", session);
+    boolean rotated = indexes.rotate("old", "new", session, Duration.ofMinutes(30));
 
     assertThat(rotated).as("swap-if-present fails -> rotation aborts").isFalse();
     assertThat(store.members("idp_sid:kc-1"))
@@ -381,7 +417,7 @@ class SessionIndexesTest {
     InMemoryStateStore store = new InMemoryStateStore();
     SessionIndexes indexes = new SessionIndexes(store, JSON);
     store.put("sess:new", JSON.encode(sessionForSubject("alice")), Duration.ofMinutes(30));
-    indexes.index("new", sessionForSubject("alice"));
+    indexes.index("new", sessionForSubject("alice"), Duration.ofMinutes(30));
     store.put("rotated:old", "new", Duration.ofSeconds(30));
 
     indexes.deleteLocalSession("old"); // logout reached the old sid only

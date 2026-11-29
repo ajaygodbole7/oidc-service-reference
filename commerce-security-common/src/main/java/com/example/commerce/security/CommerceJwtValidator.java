@@ -147,7 +147,13 @@ public final class CommerceJwtValidator implements TokenValidator {
     }
     try {
       enforceAuthorizedParty(claims);
-      return new CommercePrincipal(claims.getSubject(), authorities(claims), fingerprint(token));
+      // The verifier above requires sub to be PRESENT, but a whitespace-only sub would still pass and
+      // become the identity every owner_sub check compares against. Fail closed on a blank subject.
+      String subject = claims.getSubject();
+      if (subject == null || subject.isBlank()) {
+        throw new InvalidTokenException("user token has a blank subject");
+      }
+      return new CommercePrincipal(subject, authorities(claims), fingerprint(token));
     } catch (InvalidTokenException e) {
       throw e;
     } catch (RuntimeException e) {

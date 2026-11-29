@@ -38,7 +38,7 @@ class SessionIndexes {
   // indexes exist for. The asymmetry is safe in one direction only: an
   // index entry outliving a dead sess: key is harmless (the delete paths
   // tolerate a missing session); the reverse is a logout bypass.
-  void index(String localSid, SessionRecord session) {
+  void index(String localSid, SessionRecord session, Duration logoutHintCap) {
     Duration ttl = Duration.between(Instant.now(), session.absoluteExpiresAt());
     if (ttl.isNegative() || ttl.isZero()) {
       return;
@@ -47,9 +47,7 @@ class SessionIndexes {
         stateStore.addToSet(IDP_SID_PREFIX + idpSid, localSid, ttl));
     subject(session).ifPresent(sub ->
         addSubjectSession(sub, localSid, ttl));
-    if (session.idToken() != null && !session.idToken().isBlank()) {
-      stateStore.put(LOGOUT_HINT_PREFIX + localSid, session.idToken(), ttl);
-    }
+    putLogoutHint(localSid, session, ttl, logoutHintCap);
   }
 
   // Repoint the secondary indexes from oldSid to newSid after a sid rotation on
@@ -64,7 +62,7 @@ class SessionIndexes {
   // logout's removal, undoing the revocation. sub_sessions add-before-removes (the
   // subject is always represented by a live sid), and the logout hint moves. Index
   // TTL is the remaining absolute lifetime, exactly as index().
-  boolean rotate(String oldSid, String newSid, SessionRecord session) {
+  boolean rotate(String oldSid, String newSid, SessionRecord session, Duration logoutHintCap) {
     Duration ttl = Duration.between(Instant.now(), session.absoluteExpiresAt());
     if (ttl.isNegative() || ttl.isZero()) {
       return false;
@@ -81,10 +79,34 @@ class SessionIndexes {
       removeSubjectSession(sub, oldSid);
     });
     stateStore.delete(LOGOUT_HINT_PREFIX + oldSid);
-    if (session.idToken() != null && !session.idToken().isBlank()) {
-      stateStore.put(LOGOUT_HINT_PREFIX + newSid, session.idToken(), ttl);
-    }
+    putLogoutHint(newSid, session, ttl, logoutHintCap);
     return true;
+  }
+
+  // logout_hint is a server-side copy of the id_token, read only when a logout arrives for
+  // a sid whose session is already gone (so the IdP redirect can still carry
+  // id_token_hint). Unlike the revocation indexes above it is a convenience, not a
+  // security control, so it must NOT live to the absolute ceiling: that would let a stale
+  // sid cookie keep yielding the id_token for hours after the session died. Capping it at
+  // the idle window keeps the "session just idled out, now sign out" case working while
+  // bounding the exposure to roughly the session's own idle lifetime.
+  private void putLogoutHint(
+      String localSid, SessionRecord session, Duration absoluteRemaining, Duration cap) {
+    if (session.idToken() == null || session.idToken().isBlank()) {
+      return;
+    }
+    Duration ttl = absoluteRemaining.compareTo(cap) < 0 ? absoluteRemaining : cap;
+    if (ttl.isNegative() || ttl.isZero()) {
+      return;
+    }
+    stateStore.put(LOGOUT_HINT_PREFIX + localSid, session.idToken(), ttl);
+  }
+
+  // Read-only lookup of the sid a just-rotated sid moved to (the rotated:{sid}
+  // breadcrumb, short grace TTL). Logout uses it to find the LIVE session when the
+  // browser's logout raced a refresh-rotation and still carries the old cookie.
+  Optional<String> rotatedSuccessor(String localSid) {
+    return stateStore.get(ROTATED_PREFIX + localSid);
   }
 
   Optional<String> consumeLogoutHint(String localSid) {

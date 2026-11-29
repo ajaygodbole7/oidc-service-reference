@@ -43,8 +43,10 @@ class SecretSentinelGuard {
     // (cart.oidc.jwks-uri) and S2S tokens (cart.internal.jwks-uri), so both are guarded. Local dev
     // fetches from http://keycloak:8080 over the compose network, so http stays allowed locally.
     if (!SecretSentinel.isLocalProfile(env.getActiveProfiles())) {
-      requireHttpsJwks("cart.oidc.jwks-uri", "CART_OIDC_JWKS_URI");
-      requireHttpsJwks("cart.internal.jwks-uri", "CART_INTERNAL_JWKS_URI");
+      requireHttps("cart.oidc.jwks-uri", "CART_OIDC_JWKS_URI");
+      requireHttps("cart.internal.jwks-uri", "CART_INTERNAL_JWKS_URI");
+      // The catalog response is the authoritative unit price; over http an on-path attacker sets it.
+      requireHttps("cart.catalog.base-url", "CART_CATALOG_BASE_URL");
     }
 
     String datasourcePassword = env.getProperty("spring.datasource.password");
@@ -65,12 +67,7 @@ class SecretSentinelGuard {
     log.warn("CART_DATASOURCE_PASSWORD is the local-dev sentinel — replace before any non-local deploy.");
   }
 
-  private void requireHttpsJwks(String property, String envVar) {
-    String jwksUri = env.getProperty(property);
-    if (jwksUri != null && !jwksUri.regionMatches(true, 0, "https://", 0, 8)) {
-      throw new IllegalStateException(
-          "Refusing to fetch JWKS over a non-https URI outside a local profile. Set "
-              + envVar + " to an https URL.");
-    }
+  private void requireHttps(String property, String envVar) {
+    SecretSentinel.requireHttps(property, env.getProperty(property), envVar);
   }
 }

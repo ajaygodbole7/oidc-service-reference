@@ -270,7 +270,7 @@ class InternalResolveController {
     // during the IdP round-trip, the session was revoked — undo the rotation
     // (delete the new session + breadcrumb) and fail closed, rather than let the
     // rebuilt indexes resurrect a logged-out session.
-    if (!sessionIndexes.rotate(sid, newSid, refreshed)) {
+    if (!sessionIndexes.rotate(sid, newSid, refreshed, props.sessionIdleTtl())) {
       stateStore.delete("sess:" + newSid);
       stateStore.delete(ROTATED_PREFIX + sid);
       SecurityAudit.event(

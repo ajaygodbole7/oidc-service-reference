@@ -222,6 +222,57 @@ class CommerceJwtValidatorTest {
     assertThat(principal.hasScope("catalog:write")).isTrue();
   }
 
+  // --- algorithm / header / claim edge cases ---
+  // These lock in behavior that today comes partly from library configuration (the RS256-only key
+  // selector, the typ verifier, Nimbus claim checks). A dependency bump that relaxes any of them
+  // should turn this suite red rather than silently widen what gate 2 accepts.
+
+  @Test
+  void rejects_unsigned_alg_none_token() {
+    String token = new com.nimbusds.jwt.PlainJWT(
+        new com.nimbusds.jose.PlainHeader.Builder().type(JOSEObjectType.JWT).build(),
+        base().build()).serialize();
+    assertThatThrownBy(() -> validator.validate(token)).isInstanceOf(InvalidTokenException.class);
+  }
+
+  @Test
+  void rejects_hs256_token_keyed_with_the_rsa_public_key() throws Exception {
+    // Classic algorithm-confusion attack: the attacker knows the published RSA public key and uses
+    // its bytes as an HMAC secret, hoping the validator picks the verifier from the token's alg.
+    byte[] publicKeyAsSecret = signingKey.toRSAPublicKey().getEncoded();
+    JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.HS256)
+        .type(JOSEObjectType.JWT).keyID("k1").build();
+    SignedJWT jwt = new SignedJWT(header, base().build());
+    jwt.sign(new com.nimbusds.jose.crypto.MACSigner(publicKeyAsSecret));
+    String token = jwt.serialize();
+    assertThatThrownBy(() -> validator.validate(token)).isInstanceOf(InvalidTokenException.class);
+  }
+
+  @Test
+  void rejects_token_without_a_typ_header() throws Exception {
+    String token = sign(signingKey, null, base().build());
+    assertThatThrownBy(() -> validator.validate(token)).isInstanceOf(InvalidTokenException.class);
+  }
+
+  @Test
+  void rejects_token_not_yet_valid_beyond_clock_skew() throws Exception {
+    String token = sign(signingKey, JOSEObjectType.JWT,
+        base().notBeforeTime(new Date(System.currentTimeMillis() + 5 * 60_000)).build());
+    assertThatThrownBy(() -> validator.validate(token)).isInstanceOf(InvalidTokenException.class);
+  }
+
+  @Test
+  void rejects_user_token_without_a_subject() throws Exception {
+    String token = sign(signingKey, JOSEObjectType.JWT, base().subject(null).build());
+    assertThatThrownBy(() -> validator.validate(token)).isInstanceOf(InvalidTokenException.class);
+  }
+
+  @Test
+  void rejects_user_token_with_a_blank_subject() throws Exception {
+    String token = sign(signingKey, JOSEObjectType.JWT, base().subject("  ").build());
+    assertThatThrownBy(() -> validator.validate(token)).isInstanceOf(InvalidTokenException.class);
+  }
+
   // --- helpers ---
 
   private static JWTClaimsSet.Builder base() {

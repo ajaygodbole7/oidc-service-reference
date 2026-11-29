@@ -46,6 +46,22 @@ public final class SecretSentinel {
    * closed rather than ship a dev sentinel with only a WARN (SECURITY.md §D-1 —
    * unsafe-by-omission). Mirrors auth-service's SecretSentinelValidator.isLocalProfile().
    */
+  /**
+   * Fail closed unless {@code uri} is https. Guards call this, outside a local profile, for every
+   * outbound URI that carries a credential (a client secret posted to a token endpoint, an S2S
+   * bearer sent to another service) or whose response is trusted (a JWKS, an authoritative price
+   * source): over plaintext http each is a secret disclosure or an on-path forgery. An unset
+   * property ({@code null}) is skipped; a configured-but-empty value is a misconfiguration and
+   * fails. The message names the env var to fix, never the URI itself.
+   */
+  public static void requireHttps(String property, @Nullable String uri, String envVar) {
+    if (uri != null && !uri.regionMatches(true, 0, "https://", 0, 8)) {
+      throw new IllegalStateException(
+          "Refusing to use a non-https " + property + " outside a local profile. Set "
+              + envVar + " to an https:// URL.");
+    }
+  }
+
   public static boolean isLocalProfile(String[] activeProfiles) {
     if (activeProfiles.length == 0) {
       return false;

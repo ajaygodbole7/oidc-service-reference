@@ -51,4 +51,22 @@ class SecretSentinelTest {
     // A non-local profile alongside a local one is still non-local.
     assertThat(SecretSentinel.isLocalProfile(new String[] {"local", "prod"})).isFalse();
   }
+
+  @Test
+  void requireHttps_rejectsPlaintextAndEmptyUris() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> SecretSentinel.requireHttps(
+            "order.cart.token-uri", "http://keycloak:8080/token", "ORDER_CART_TOKEN_URI"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("ORDER_CART_TOKEN_URI")
+        .hasMessageNotContaining("keycloak");
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> SecretSentinel.requireHttps(
+            "order.cart.token-uri", "", "ORDER_CART_TOKEN_URI"))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void requireHttps_allowsHttpsAndSkipsAnUnsetProperty() {
+    SecretSentinel.requireHttps("order.cart.token-uri", "HTTPS://idp.example/token", "X");
+    SecretSentinel.requireHttps("order.cart.token-uri", null, "X");
+  }
 }

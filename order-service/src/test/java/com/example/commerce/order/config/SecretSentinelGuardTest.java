@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -144,5 +146,48 @@ class SecretSentinelGuardTest {
     assertThatThrownBy(() -> new SecretSentinelGuard(env).validateOnStartup())
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("ORDER_OIDC_JWKS_URI");
+  }
+
+  // Every outbound URI that carries a credential (client_secret to the token endpoint, the S2S
+  // bearer to cart/payment) or whose response is trusted (the JWKS) must be https outside a local
+  // profile — not just the JWKS. A staging deploy with an http token-uri would otherwise post the
+  // confidential client secret in cleartext.
+  @ParameterizedTest
+  @CsvSource({
+      "order.cart.token-uri,      ORDER_CART_TOKEN_URI",
+      "order.cart.snapshot-uri,   ORDER_CART_SNAPSHOT_URI",
+      "order.cart.clear-uri,      ORDER_CART_CLEAR_URI",
+      "order.payment.token-uri,   ORDER_PAYMENT_TOKEN_URI",
+      "order.payment.authorize-uri, ORDER_PAYMENT_AUTHORIZE_URI"
+  })
+  void refusesToStart_whenAnyCredentialBearingOutboundUriIsHttp_underNonLocalProfile(
+      String property, String envVar) {
+    var env = new MockEnvironment();
+    env.setActiveProfiles("staging");
+    env.setProperty("spring.datasource.password", "real-password");
+    env.setProperty("order.payment.client-secret", "real-secret");
+    env.setProperty("order.cart.client-secret", "real-secret");
+    env.setProperty(property, "http://internal.example/endpoint");
+
+    assertThatThrownBy(() -> new SecretSentinelGuard(env).validateOnStartup())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(envVar);
+  }
+
+  @Test
+  void startsWhenEveryOutboundUriIsHttps_underNonLocalProfile() {
+    var env = new MockEnvironment();
+    env.setActiveProfiles("staging");
+    env.setProperty("spring.datasource.password", "real-password");
+    env.setProperty("order.payment.client-secret", "real-secret");
+    env.setProperty("order.cart.client-secret", "real-secret");
+    env.setProperty("order.oidc.jwks-uri", "https://idp.example/certs");
+    env.setProperty("order.cart.token-uri", "https://idp.example/token");
+    env.setProperty("order.cart.snapshot-uri", "https://cart.example/internal/carts/by-subject/{subject}");
+    env.setProperty("order.cart.clear-uri", "https://cart.example/internal/carts/by-subject/{subject}/items");
+    env.setProperty("order.payment.token-uri", "https://idp.example/token");
+    env.setProperty("order.payment.authorize-uri", "https://payment.example/internal/payments/authorize");
+
+    new SecretSentinelGuard(env).validateOnStartup();
   }
 }
