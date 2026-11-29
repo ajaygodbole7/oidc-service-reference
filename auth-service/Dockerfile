@@ -8,12 +8,12 @@
 # JRE-only layer with a non-root user and curl present so Compose can run
 # its healthcheck against /actuator/health.
 #
-# Base image note: we pin eclipse-temurin:26-jdk-jammy / 26-jre-jammy.
+# Base image note: we pin eclipse-temurin:26.0.2.1_1-jdk-jammy / 26-jre-jammy.
 # An alpine 26 JRE tag is not consistently published yet, so jammy is the
 # safe, reproducible choice (glibc + apt for installing curl).
 
 # ── Build stage ───────────────────────────────────────────────────────────
-FROM eclipse-temurin:26-jdk-jammy AS build
+FROM eclipse-temurin:26.0.2.1_1-jdk-jammy AS build
 
 # The repo's mvnw is a minimal `exec mvn "$@"` shim, NOT the full Maven
 # Wrapper, so we need a real Maven on PATH in the build stage. The
@@ -51,7 +51,7 @@ RUN ./mvnw -B -q -DskipTests package
 # moving parts.
 
 # ── Runtime stage ─────────────────────────────────────────────────────────
-FROM eclipse-temurin:26-jre-jammy
+FROM eclipse-temurin:26.0.2.1_1-jre-jammy
 
 # curl is required by the Compose healthcheck. Drop apt lists to keep the
 # image lean. Create a dedicated non-root user up-front.

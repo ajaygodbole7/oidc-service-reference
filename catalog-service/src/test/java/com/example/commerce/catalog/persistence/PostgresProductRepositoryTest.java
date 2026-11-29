@@ -45,7 +45,7 @@ class PostgresProductRepositoryTest {
 
   @Container
   @ServiceConnection
-  static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18.4");
+  static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:18.7");
 
   @Autowired
   private ProductRepository repository;

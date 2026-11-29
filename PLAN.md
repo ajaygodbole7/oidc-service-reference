@@ -210,7 +210,9 @@ current stable package release; exclude milestones, release candidates, canaries
 nightlies, and early-access builds unless this plan explicitly opts into them.
 
 These pins were verified on 2026-06-17 and are the starting stack for the first
-scaffold:
+scaffold. Infra-image upgrade slice 2026-11-28: Keycloak 26.6.3 -> 26.8.2, Valkey 9.1.0 -> 9.2.1,
+Postgres 18.4 -> 18.7 (same major), Temurin base images moved from floating `26-*` tags to exact
+`26.0.2.1_1-*` tags. APISIX 3.21 and Postgres 19 are deliberately deferred to their own slices:
 
 | Area | Component | Pin |
 | --- | --- | --- |
@@ -229,10 +231,11 @@ scaffold:
 | Frontend APIs/types | `openapi-typescript` | `7.13.0` |
 | Frontend UI | Tailwind CSS | `4.3.1` |
 | Frontend UI | shadcn CLI | `4.11.0` |
-| Local IdP | Keycloak image | `quay.io/keycloak/keycloak:26.6.3` |
+| Local IdP | Keycloak image | `quay.io/keycloak/keycloak:26.8.2` |
 | Gateway | APISIX image | `apache/apisix:3.16.0-debian` |
-| Session/trace store | Valkey image | `valkey/valkey:9.1.0` |
-| Domain persistence | Postgres image | `postgres:18.4` |
+| Session/trace store | Valkey image | `valkey/valkey:9.2.1` |
+| Domain persistence | Postgres image | `postgres:18.7` |
+| Service base images | Eclipse Temurin | `eclipse-temurin:26.0.2.1_1-jdk-jammy` / `26.0.2.1_1-jre-jammy` |
 | Domain persistence | PostgreSQL JDBC driver | `42.7.11` |
 | Domain persistence | Flyway | `12.8.1` |
 | Test harness | Testcontainers | `2.0.5` |

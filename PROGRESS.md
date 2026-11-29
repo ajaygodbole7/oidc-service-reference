@@ -22,6 +22,30 @@ Every session must leave these sections populated:
 
 ## Current slice
 
+Infra-image upgrade slice (low-risk batch) — ACCEPTED 2026-11-28. Human-directed after a registry
+check (Docker Hub + quay.io, 2026-11-28) found every infra pin behind. Bumped: Keycloak `26.6.3` ->
+`26.8.2` (both compose files), Valkey `9.1.0` -> `9.2.1`, Postgres `18.4` -> `18.7` (same major, so
+existing volumes stay readable), and the five service Dockerfiles moved from floating
+`eclipse-temurin:26-{jdk,jre}-jammy` to exact `26.0.2.1_1-{jdk,jre}-jammy`. Testcontainers image
+strings, the `PLAN.md` version table (new Temurin row + upgrade note), and the
+`docs/production-hardening.md` base-image section were updated in lockstep. `verify-all.sh` pin
+checks were written red first (`FAIL HARNESS-PIN-KEYCLOAK`) and gained `HARNESS-PIN-TEMURIN` plus a
+check on `authorization-server/compose.yaml`.
+
+Deliberately deferred to their own slices: APISIX `3.16.0` -> `3.21.0-debian` (5 minors; the custom
+`bff-session.lua` plugin is the risk) and Postgres 19 (major; needs volume recreate and a
+Flyway/JDBC compatibility check).
+
+Verified, watched 2026-11-28: `sh scripts/verify-all.sh` EXIT 0 (all reactor + auth-service tests,
+0 failures/0 skipped, Testcontainers on postgres:18.7/valkey:9.2.1); cold
+`sh scripts/verify-live-all.sh` EXIT 0 (`SEC-NO-BROWSER-TOKENS`, all 5 cart cases,
+`SEC-CATALOG-ANONYMOUS-READ-ONLY` incl. merchant write via the group-conferred `catalog:write`, all
+order/payment cases incl. checkout replay/collision). Running containers confirmed on the new images
+(Keycloak 26.8.2, postgres 18.7, valkey 9.2.1, services on Java 26.0.2.1). This live run also covers
+the three 2026-07-06 commits that had no watched live run.
+
+Prior slice (historical):
+
 Option A — remove SpiceDB; roles via IdP group membership -> claim (Entra/Okta/Auth0/Cognito analog)
 — COMMITTED 2026-07-02/03 (commits `8df5d27` removal, `95e8a4c` group-roles core). Human-directed,
 after the "why is SpiceDB here at all?" review: for this app's actual needs, coarse roles belong in
@@ -368,6 +392,17 @@ bearer token, anonymous writes deny, authenticated non-merchant writes deny, and
 writes succeed only through `catalog:write` plus SpiceDB `store:main#manage`.
 
 ## Exact next action
+
+2026-11-28: next is the APISIX `3.21.0-debian` upgrade slice on its own (update the pin + PLAN
+table + `verify-all.sh` HARNESS-PIN-APISIX, re-run `verify-api-gateway.sh` Lua parity and the full
+live gate), then decide on Postgres 19 separately. Host toolchain on this machine (user
+`ajay.godbole`): `JAVA_HOME=$HOME/.sdkman/candidates/java/26.0.2.1+1-tem`, Node 26.3.0 via fnm
+(`eval "$(fnm env)"`), pnpm 11.7.0 via Corepack (installed with npm; Node 26 no longer bundles it),
+Docker via Colima (6 CPU / 12 GiB) with the Homebrew compose plugin linked into
+`~/.docker/cli-plugins`. The older `/Users/ajaygodbole/.../26-amzn` paths below are from a different
+machine. Disk is not a constraint on this host (~330 GiB free).
+
+Earlier next-action notes (historical):
 
 Current active work is the Fable 5 completion/review pass. The known code findings are patched, the
 Docker-backed static aggregate now passes, and the transactional proxy context tests boot against
@@ -2028,3 +2063,9 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   `docker system prune -af --volumes`; then removed the remaining named
   `oidc-service-reference_postgres-data` volume. Final state was stack down, Docker images/containers/
   volumes/build cache all at 0B, and `/System/Volumes/Data` about 7.5 GiB free.
+- 2026-11-28 18:21 PST — Claude — set up a fresh host toolchain (Temurin 26.0.2.1 via SDKMAN, Node
+  26.3.0 via fnm, pnpm 11.7.0 via Corepack, Playwright Chromium, Compose plugin for Colima, Colima
+  resized to 6 CPU / 12 GiB by the human), then ran the infra-image upgrade slice (low-risk batch):
+  Keycloak 26.8.2, Valkey 9.2.1, Postgres 18.7, exact Temurin `26.0.2.1_1` base tags. Pin checks red
+  first, then `verify-all.sh` EXIT 0 and cold `verify-live-all.sh` EXIT 0, both watched. Committed
+  locally, stack torn down with `scripts/down.sh`. APISIX 3.21 and Postgres 19 deferred.

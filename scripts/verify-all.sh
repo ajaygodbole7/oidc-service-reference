@@ -43,14 +43,23 @@ check_file HARNESS-COMMERCE-SECURITY-COMMON-PRESENT commerce-security-common/pom
   "commerce-security-common scaffold exists"
 check_file HARNESS-CART-SERVICE-PRESENT cart-service/pom.xml "cart-service scaffold exists"
 
-grep -q 'quay.io/keycloak/keycloak:26.6.3' compose.yaml \
-  || fail_check HARNESS-PIN-KEYCLOAK "Keycloak image must be pinned to 26.6.3"
+grep -q 'quay.io/keycloak/keycloak:26.8.2' compose.yaml \
+  || fail_check HARNESS-PIN-KEYCLOAK "Keycloak image must be pinned to 26.8.2"
+grep -q 'quay.io/keycloak/keycloak:26.8.2' authorization-server/compose.yaml \
+  || fail_check HARNESS-PIN-KEYCLOAK "standalone authorization-server Keycloak image must be pinned to 26.8.2"
 grep -q 'apache/apisix:3.16.0-debian' compose.yaml \
   || fail_check HARNESS-PIN-APISIX "APISIX image must be pinned to 3.16.0-debian"
-grep -q 'valkey/valkey:9.1.0' compose.yaml \
-  || fail_check HARNESS-PIN-VALKEY "Valkey image must be pinned to 9.1.0"
-grep -q 'postgres:18.4' compose.yaml \
-  || fail_check HARNESS-PIN-POSTGRES "Postgres image must be pinned to 18.4"
+grep -q 'valkey/valkey:9.2.1' compose.yaml \
+  || fail_check HARNESS-PIN-VALKEY "Valkey image must be pinned to 9.2.1"
+grep -q 'postgres:18.7' compose.yaml \
+  || fail_check HARNESS-PIN-POSTGRES "Postgres image must be pinned to 18.7"
+for dockerfile in auth-service/Dockerfile cart-service/Dockerfile catalog-service/Dockerfile \
+  order-service/Dockerfile payment-service/Dockerfile; do
+  grep -q '^FROM eclipse-temurin:26.0.2.1_1-jdk-jammy AS build$' "$dockerfile" \
+    || fail_check HARNESS-PIN-TEMURIN "$dockerfile build stage must pin eclipse-temurin:26.0.2.1_1-jdk-jammy"
+  grep -q '^FROM eclipse-temurin:26.0.2.1_1-jre-jammy$' "$dockerfile" \
+    || fail_check HARNESS-PIN-TEMURIN "$dockerfile runtime stage must pin eclipse-temurin:26.0.2.1_1-jre-jammy"
+done
 grep -q '"packageManager": "pnpm@11.7.0"' frontend/package.json \
   || fail_check HARNESS-PIN-PNPM "frontend package manager must be pinned to pnpm 11.7.0"
 pass HARNESS-PINNED-VERSIONS "initial manifests use exact scaffold pins"

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM eclipse-temurin:26-jdk-jammy AS build
+FROM eclipse-temurin:26.0.2.1_1-jdk-jammy AS build
 
 ARG MAVEN_VERSION=3.9.11
 # Verify the tarball's SHA-512 (published on the Apache dist site for
@@ -34,7 +34,7 @@ COPY commerce-web-starter/src commerce-web-starter/src
 COPY payment-service/src payment-service/src
 RUN mvn -B -q -f pom.xml -pl payment-service -am -DskipTests package
 
-FROM eclipse-temurin:26-jre-jammy
+FROM eclipse-temurin:26.0.2.1_1-jre-jammy
 
 RUN apt-get update && apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/* && \

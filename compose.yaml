@@ -9,7 +9,7 @@ name: oidc-service-reference
 
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:26.6.3
+    image: quay.io/keycloak/keycloak:26.8.2
     command:
       - start-dev
       - --import-realm
@@ -41,7 +41,7 @@ services:
       start_period: 30s
 
   valkey:
-    image: valkey/valkey:9.1.0
+    image: valkey/valkey:9.2.1
     command: ["valkey-server", "--save", "", "--appendonly", "no"]
     networks:
       - oidc-internal
@@ -52,7 +52,7 @@ services:
       retries: 5
 
   postgres:
-    image: postgres:18.4
+    image: postgres:18.7
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-commerce}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-LOCAL_DEV_POSTGRES_PASSWORD__CHANGE_BEFORE_DEPLOY}

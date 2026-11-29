@@ -37,7 +37,7 @@ class PostgresCartRepositoryTest {
   @Container
   @ServiceConnection
   static PostgreSQLContainer<?> postgres =
-      new PostgreSQLContainer<>(DockerImageName.parse("postgres:18.4"));
+      new PostgreSQLContainer<>(DockerImageName.parse("postgres:18.7"));
 
   @Autowired
   private CartRepository repository;

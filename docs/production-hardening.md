@@ -218,24 +218,25 @@ same plugin shape the existing `/auth/*` limiters already use.
 
 ### Base-image digest pinning
 
-The five service Dockerfiles use floating tags — `FROM eclipse-temurin:26-jdk-jammy` (build) and
-`FROM eclipse-temurin:26-jre-jammy` (runtime) — which resolve to whatever the tag points at
-during the build, violating the repo's exact-pin policy (this is the base-image half of the
-*Supply-chain pinning* section above). A tag can be re-pointed upstream, so two builds of the same
-Dockerfile are not guaranteed to use the same base image.
+The five service Dockerfiles pin exact Temurin release tags — `FROM eclipse-temurin:26.0.2.1_1-jdk-jammy`
+(build) and `FROM eclipse-temurin:26.0.2.1_1-jre-jammy` (runtime) — and `verify-all.sh`
+(`HARNESS-PIN-TEMURIN`) rejects a floating tag. An exact tag is still mutable upstream (a rebuilt
+image can be re-pushed under the same tag), so two builds of the same Dockerfile are not
+cryptographically guaranteed to use the same base image (this is the base-image half of the
+*Supply-chain pinning* section above).
 
 Pin each base image to an immutable digest. Obtain the current digest with:
 
 ```sh
-docker buildx imagetools inspect eclipse-temurin:26-jdk-jammy --format '{{.Manifest.Digest}}'
-docker buildx imagetools inspect eclipse-temurin:26-jre-jammy --format '{{.Manifest.Digest}}'
+docker buildx imagetools inspect eclipse-temurin:26.0.2.1_1-jdk-jammy --format '{{.Manifest.Digest}}'
+docker buildx imagetools inspect eclipse-temurin:26.0.2.1_1-jre-jammy --format '{{.Manifest.Digest}}'
 ```
 
 then pin the `FROM` lines to the returned digest:
 
 ```dockerfile
-FROM eclipse-temurin:26-jdk-jammy@sha256:<digest> AS build
-FROM eclipse-temurin:26-jre-jammy@sha256:<digest>
+FROM eclipse-temurin:26.0.2.1_1-jdk-jammy@sha256:<digest> AS build
+FROM eclipse-temurin:26.0.2.1_1-jre-jammy@sha256:<digest>
 ```
 
 Where it plugs in: the two `FROM` lines in each of the five service Dockerfiles. It is left as a

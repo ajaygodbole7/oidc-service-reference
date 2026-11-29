@@ -43,10 +43,10 @@ import org.testcontainers.utility.DockerImageName;
  */
 class RedisStateStoreParityTest {
 
-  // Match compose.yaml (valkey/valkey:9.1.0); declared Redis-compatible so
+  // Match compose.yaml (valkey/valkey:9.2.1); declared Redis-compatible so
   // Testcontainers' wait strategy and the Lettuce client treat it as Redis.
   private static final DockerImageName VALKEY =
-      DockerImageName.parse("valkey/valkey:9.1.0").asCompatibleSubstituteFor("redis");
+      DockerImageName.parse("valkey/valkey:9.2.1").asCompatibleSubstituteFor("redis");
 
   private static final Duration TTL = Duration.ofMinutes(30);
 
