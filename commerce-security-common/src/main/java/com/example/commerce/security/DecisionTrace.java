@@ -25,6 +25,15 @@ public record DecisionTrace(
   }
 
   /**
+   * Bounded evidence for a service-to-service scope decision. The subject is the calling CLIENT
+   * ({@code service:<clientId>}), since an S2S token carries no end user.
+   */
+  public static DecisionTrace serviceScope(
+      boolean allowed, String scope, String clientId, String tokenFingerprint) {
+    return scope(allowed, scope, "service:" + clientId, tokenFingerprint);
+  }
+
+  /**
    * Bounded evidence for a gate-3 ROLE decision (an IdP-conferred capability such as
    * {@code catalog:write}). Same gate as a scope check; the reason and evidence key say which kind of
    * grant was required, so a trace never blurs a role into a scope.

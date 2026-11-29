@@ -41,13 +41,9 @@ class SecretSentinelGuard {
     // Fail-closed: outside a local profile the JWKS URI CommerceJwtValidator fetches signing keys
     // from must be https — an http URI is a MITM vector for forged tokens. Local dev fetches from
     // http://keycloak:8080 over the compose network, so http stays allowed under a local profile.
-    String jwksUri = env.getProperty("catalog.oidc.jwks-uri");
-    if (!SecretSentinel.isLocalProfile(env.getActiveProfiles())
-        && jwksUri != null
-        && !jwksUri.regionMatches(true, 0, "https://", 0, 8)) {
-      throw new IllegalStateException(
-          "Refusing to fetch JWKS over a non-https URI outside a local profile. "
-              + "Set CATALOG_OIDC_JWKS_URI to an https URL.");
+    if (!SecretSentinel.isLocalProfile(env.getActiveProfiles())) {
+      SecretSentinel.requireHttps(
+          "catalog.oidc.jwks-uri", env.getProperty("catalog.oidc.jwks-uri"), "CATALOG_OIDC_JWKS_URI");
     }
 
     String datasourcePassword = env.getProperty("spring.datasource.password");

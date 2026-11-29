@@ -5,11 +5,12 @@ import com.example.commerce.cart.domain.CartId;
 import com.example.commerce.cart.domain.CartRepository;
 import com.example.commerce.cart.domain.Money;
 import com.example.commerce.cart.domain.ProductId;
-import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.AuthorizationDeniedException;
+import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
 import com.example.commerce.security.ScopeAuthorizer;
 import com.example.commerce.security.ServicePrincipal;
+import com.example.commerce.web.error.BoundedText;
 import java.util.List;
 import java.util.function.Supplier;
 import org.springframework.dao.DuplicateKeyException;
@@ -57,7 +58,7 @@ public class CartApplicationService {
   public CartResult getCart(CommercePrincipal principal, CartId cartId) {
     DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, CART_READ);
     Cart cart = repository.findById(cartId)
-        .orElseThrow(() -> new CartNotFoundException("cart not found: " + bounded(cartId.value())));
+        .orElseThrow(() -> new CartNotFoundException("cart not found: " + BoundedText.of(cartId.value())));
     DecisionTrace ownerTrace = requireOwner(principal, cart, READ);
     return new CartResult(cart, List.of(scopeTrace, ownerTrace));
   }
@@ -70,7 +71,7 @@ public class CartApplicationService {
     // unknown product fails closed (422) rather than being added at a caller-chosen or zero price.
     Money unitPrice = productCatalog.priceOf(command.productId())
         .orElseThrow(() -> new ProductNotInCatalogException(
-            "product not found: " + bounded(command.productId().value())));
+            "product not found: " + BoundedText.of(command.productId().value())));
     Cart cart = repository.findByOwnerSub(principal.subject()).orElse(null);
     if (cart == null) {
       // First add: mint a server-generated id and set owner_sub to the authenticated caller.
@@ -118,7 +119,7 @@ public class CartApplicationService {
     Cart cart = repository.findByOwnerSub(subject)
         .orElseThrow(() -> new CartNotFoundException("cart not found for subject"));
     if (!cart.id().equals(cartId)) {
-      throw new CartNotFoundException("cart not found: " + bounded(cartId.value()));
+      throw new CartNotFoundException("cart not found: " + BoundedText.of(cartId.value()));
     }
     cart.clearItems();
     repository.save(cart);
@@ -129,7 +130,7 @@ public class CartApplicationService {
   // cart ids cannot be enumerated by non-owners.
   private DecisionTrace requireOwner(CommercePrincipal principal, Cart cart, String permission) {
     if (!cart.ownerSub().equals(principal.subject())) {
-      throw new CartNotFoundException("cart not found: " + bounded(cart.id().value()));
+      throw new CartNotFoundException("cart not found: " + BoundedText.of(cart.id().value()));
     }
     return ownerMatchTrace(principal, cart, permission);
   }
@@ -146,18 +147,13 @@ public class CartApplicationService {
 
   // A caller-supplied id (the cart id path variable or the product id) is echoed into the RFC 9457
   // detail and the WARN/INFO log line, so strip CR/LF and cap the length: a hostile id cannot then
-  // forge log lines or reflect unbounded input. Mirrors ProductNotFoundException.bounded() in
+  // forge log lines or reflect unbounded input. Mirrors ProductNotFoundException.BoundedText.of() in
   // catalog-service and the bounded-evidence rule in CommercePrincipalFilter.
-  private static String bounded(String value) {
-    String sanitized = value.replaceAll("[\\r\\n]+", " ");
-    return sanitized.length() > 32 ? sanitized.substring(0, 32) + "..." : sanitized;
-  }
-
   private static void requireServiceScope(ServicePrincipal principal, String scope) {
     if (!principal.hasScope(scope)) {
       throw new AuthorizationDeniedException(
           "missing required service scope " + scope,
-          DecisionTrace.scope(false, scope, "service:" + principal.clientId(), principal.tokenFingerprint()));
+          DecisionTrace.serviceScope(false, scope, principal.clientId(), principal.tokenFingerprint()));
     }
   }
 }

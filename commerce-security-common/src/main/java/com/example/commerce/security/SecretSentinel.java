@@ -40,13 +40,6 @@ public final class SecretSentinel {
   }
 
   /**
-   * Local ONLY when at least one profile is active and every active profile is in the local
-   * allow-list ({@code local}/{@code dev}/{@code test}, case-insensitive). An empty array is
-   * NOT local: a copied artifact run without an explicit local/dev/test opt-in must fail
-   * closed rather than ship a dev sentinel with only a WARN (SECURITY.md §D-1 —
-   * unsafe-by-omission). Mirrors auth-service's SecretSentinelValidator.isLocalProfile().
-   */
-  /**
    * Fail closed unless {@code uri} is https. Guards call this, outside a local profile, for every
    * outbound URI that carries a credential (a client secret posted to a token endpoint, an S2S
    * bearer sent to another service) or whose response is trusted (a JWKS, an authoritative price
@@ -62,6 +55,13 @@ public final class SecretSentinel {
     }
   }
 
+  /**
+   * Local ONLY when at least one profile is active and every active profile is in the local
+   * allow-list ({@code local}/{@code dev}/{@code test}, case-insensitive). An empty array is
+   * NOT local: a copied artifact run without an explicit local/dev/test opt-in must fail
+   * closed rather than ship a dev sentinel with only a WARN (SECURITY.md §D-1 —
+   * unsafe-by-omission). Mirrors auth-service's SecretSentinelValidator.isLocalProfile().
+   */
   public static boolean isLocalProfile(String[] activeProfiles) {
     if (activeProfiles.length == 0) {
       return false;

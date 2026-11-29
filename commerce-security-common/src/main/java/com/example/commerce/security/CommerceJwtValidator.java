@@ -70,6 +70,9 @@ public final class CommerceJwtValidator implements TokenValidator {
    */
   public static final String DEFAULT_ROLES_CLAIM_PATH = "realm_access.roles";
 
+  /** Default authorized party for user tokens: the local realm's BFF (auth-service) client. */
+  public static final String DEFAULT_ALLOWED_CLIENT = "commerce-auth";
+
   private final DefaultJWTProcessor<SecurityContext> processor;
 
   /** Split roles-claim path segments; empty when no roles claim is configured. */
@@ -126,27 +129,11 @@ public final class CommerceJwtValidator implements TokenValidator {
   }
 
   /**
-   * Build a validator that fetches and caches the IdP JWKS. The cache settings mirror the
-   * auth-service: TTL above the refresh-ahead trigger, outage-tolerant, rate-limited. Uses
-   * {@link #DEFAULT_ROLES_CLAIM_PATH}; use {@link #fromJwksUri(String, String, URI, String)}
-   * for a provider-specific path.
-   */
-  public static CommerceJwtValidator fromJwksUri(String issuer, String audience, URI jwksUri) {
-    return fromJwksUri(issuer, audience, jwksUri, DEFAULT_ROLES_CLAIM_PATH);
-  }
-
-  /**
-   * Build a JWKS-backed validator with a provider-specific roles-claim path. See the class
-   * javadoc for the per-IdP path matrix.
-   */
-  public static CommerceJwtValidator fromJwksUri(
-      String issuer, String audience, URI jwksUri, @Nullable String rolesClaimPath) {
-    return fromJwksUri(issuer, audience, jwksUri, rolesClaimPath, Set.of());
-  }
-
-  /**
-   * Build a JWKS-backed validator that also pins the authorized party ({@code azp}, else
-   * {@code client_id}) to {@code allowedClients}; an empty set leaves it unpinned.
+   * Build a JWKS-backed validator. The cache settings mirror the auth-service: TTL above the
+   * refresh-ahead trigger, outage-tolerant, rate-limited. {@code rolesClaimPath} is the per-IdP roles
+   * location (see the class javadoc); {@code allowedClients} pins the authorized party ({@code azp},
+   * else {@code client_id}). This is the only public factory, so a production validator is always
+   * built with an explicit client pin decision.
    */
   public static CommerceJwtValidator fromJwksUri(
       String issuer,
@@ -198,7 +185,6 @@ public final class CommerceJwtValidator implements TokenValidator {
     }
   }
 
-
   // Multi-audience tokens MUST carry azp — the OIDC structural signal for the authorized party, kept
   // explicit rather than delegated to a library default that has shifted between releases.
   //
@@ -207,6 +193,12 @@ public final class CommerceJwtValidator implements TokenValidator {
   // IdPs that do not emit it on single-audience tokens (e.g. Cognito carries client_id, not azp),
   // breaking the provider-agnostic contract. OIDC only mandates azp when more than one audience is
   // present, which is exactly the condition enforced here.
+  private static void enforceAuthorizedParty(JWTClaimsSet claims) {
+    List<String> audiences = claims.getAudience();
+    if (audiences != null && audiences.size() > 1 && stringClaim(claims, "azp") == null) {
+      throw new InvalidTokenException("multi-audience token is missing azp");
+    }
+  }
   // Provider-agnostic authorized party: OIDC azp when present (Keycloak, Entra, Okta, Auth0), else
   // the RFC 9068 / Cognito client_id claim. When a pin is configured, a token that names no client
   // or names a client outside the set fails closed.
@@ -220,13 +212,6 @@ public final class CommerceJwtValidator implements TokenValidator {
     }
     if (party == null || !allowedClients.contains(party)) {
       throw new InvalidTokenException("token was not obtained by an allowed client");
-    }
-  }
-
-  private static void enforceAuthorizedParty(JWTClaimsSet claims) {
-    List<String> audiences = claims.getAudience();
-    if (audiences != null && audiences.size() > 1 && stringClaim(claims, "azp") == null) {
-      throw new InvalidTokenException("multi-audience token is missing azp");
     }
   }
 

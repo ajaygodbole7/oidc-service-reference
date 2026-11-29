@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
 import java.time.Duration;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
@@ -33,7 +34,7 @@ public record CartProperties(
       @NotNull URI jwksUri,
       @NotBlank @DefaultValue(CommerceJwtValidator.DEFAULT_ROLES_CLAIM_PATH) String rolesClaimPath,
       // Clients allowed to have obtained a user token (azp, else client_id): the BFF only.
-      @NotEmpty @DefaultValue("commerce-auth") java.util.Set<String> allowedClients) {
+      @NotEmpty @DefaultValue(CommerceJwtValidator.DEFAULT_ALLOWED_CLIENT) Set<String> allowedClients) {
   }
 
   /**

@@ -1,6 +1,7 @@
 package com.example.commerce.catalog.service;
 
 import com.example.commerce.catalog.domain.ProductId;
+import com.example.commerce.web.error.BoundedText;
 import com.example.commerce.web.error.ResourceNotFoundException;
 
 /**
@@ -11,14 +12,6 @@ import com.example.commerce.web.error.ResourceNotFoundException;
 public final class ProductNotFoundException extends ResourceNotFoundException {
 
   public ProductNotFoundException(ProductId id) {
-    super("product-not-found", "no product with id " + bounded(id.value()));
-  }
-
-  // The id is a caller-supplied path variable, echoed into the problem+json detail and logs.
-  // Strip CR/LF and cap the length so a hostile id cannot forge log lines or reflect unbounded
-  // input (mirrors the bounded-evidence rule applied to JWT failures in CommercePrincipalFilter).
-  private static String bounded(String id) {
-    String sanitized = id.replaceAll("[\\r\\n]+", " ");
-    return sanitized.length() > 32 ? sanitized.substring(0, 32) + "..." : sanitized;
+    super("product-not-found", "no product with id " + BoundedText.of(id.value()));
   }
 }

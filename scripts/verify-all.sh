@@ -71,9 +71,9 @@ pass HARNESS-PINNED-VERSIONS "initial manifests use exact scaffold pins"
 for svc in CART CATALOG ORDER PAYMENT; do
   for key in USERNAME PASSWORD; do
     var="${svc}_DATASOURCE_${key}"
-    line_count=$(grep -E "^      ${var}: " compose.yaml | sort -u | wc -l | tr -d ' ')
-    occurrences=$(grep -c -E "^      ${var}: " compose.yaml || true)
-    [ "$occurrences" -eq 2 ] && [ "$line_count" -eq 1 ] \
+    # Exactly two occurrences (service + postgres) of one identical line: `uniq -c` prints "2 <line>".
+    counts=$(grep -E "^      ${var}: " compose.yaml | sort | uniq -c | awk '{print $1}' | tr '\n' ' ')
+    [ "$counts" = "2 " ] \
       || fail_check HARNESS-POSTGRES-ROLE-CREDS-LOCKSTEP \
         "$var must be set identically on its service and on the postgres container in compose.yaml"
   done

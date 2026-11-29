@@ -105,7 +105,7 @@ public final class ServiceJwtValidator {
       // insufficient_scope (403), distinct from invalid_token (401), so it is an authorization denial.
       throw new AuthorizationDeniedException(
           "missing required service scope " + requiredScope,
-          DecisionTrace.scope(false, requiredScope, "service:" + clientId, fingerprint));
+          DecisionTrace.serviceScope(false, requiredScope, clientId, fingerprint));
     }
     return new ServicePrincipal(clientId, scopes, fingerprint);
   }

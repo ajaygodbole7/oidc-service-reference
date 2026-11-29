@@ -2145,3 +2145,9 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   Cookie strip, Lua cookie first-wins, XFF pin + live check, postgres role-cred lockstep). Audit-IP
   finding shown to be already mitigated by an APISIX 3.16 default; documented. Gates watched green;
   committed locally; stack torn down.
+- 2026-11-29 — Claude — /simplify pass over the four unpushed commits (reuse/simplification/
+  efficiency/altitude reviewers). Shared BoundedText (starter), ProblemDetailWriter.writeInsufficientScope,
+  DecisionTrace.serviceScope, requireHttps adopted in catalog/payment, DEFAULT_ALLOWED_CLIENT and removal
+  of the unpinned public fromJwksUri overloads, logout Optional.or, script cleanups (single-pass
+  lockstep, route_block everywhere, polled live check). verify-all EXIT 0, verify-live-all EXIT 0,
+  browser E2E 16 passed / 2 skipped / 0 failed, all watched. Committed locally; stack torn down.

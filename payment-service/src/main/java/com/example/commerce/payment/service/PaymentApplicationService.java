@@ -1,10 +1,10 @@
 package com.example.commerce.payment.service;
 
-import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.AuthorizationDeniedException;
 import com.example.commerce.payment.domain.PaymentAuthorization;
 import com.example.commerce.payment.domain.PaymentAuthorizationRepository;
 import com.example.commerce.payment.domain.PaymentStatus;
+import com.example.commerce.security.AuthorizationDeniedException;
+import com.example.commerce.security.DecisionTrace;
 import com.example.commerce.security.ServicePrincipal;
 import com.example.commerce.web.tsid.TsidGenerator;
 import java.nio.charset.StandardCharsets;
@@ -47,18 +47,15 @@ public final class PaymentApplicationService {
   // Defense in depth behind the S2S filter: the caller is authenticated, so a wrong client or a
   // missing grant is an authorization denial (403), not a business-rule violation.
   private void requireOrderService(ServicePrincipal principal) {
-    String subject = "service:" + principal.clientId();
-    if (!expectedClientId.equals(principal.clientId())) {
+    boolean expectedCaller = expectedClientId.equals(principal.clientId());
+    if (!expectedCaller || !principal.hasScope(requiredScope)) {
       throw new AuthorizationDeniedException(
-          "unexpected payment caller",
-          DecisionTrace.scope(false, requiredScope, subject, principal.tokenFingerprint()));
-    }
-    if (!principal.hasScope(requiredScope)) {
-      throw new AuthorizationDeniedException(
-          "missing required service scope " + requiredScope,
-          DecisionTrace.scope(false, requiredScope, subject, principal.tokenFingerprint()));
+          expectedCaller ? "missing required service scope " + requiredScope : "unexpected payment caller",
+          DecisionTrace.serviceScope(
+              false, requiredScope, principal.clientId(), principal.tokenFingerprint()));
     }
   }
+
 
 
   private static String normalizeIdempotencyKey(String idempotencyKey) {

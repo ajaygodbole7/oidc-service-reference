@@ -8,6 +8,7 @@ import com.example.commerce.catalog.domain.ProductName;
 import com.example.commerce.catalog.domain.ProductRepository;
 import com.example.commerce.catalog.domain.Sku;
 import com.example.commerce.catalog.domain.StoreId;
+import com.example.commerce.web.error.BoundedText;
 import com.example.commerce.web.error.ConflictException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -87,11 +88,9 @@ public final class PostgresProductRepository implements ProductRepository {
 
   // The SKU is merchant-supplied and echoed into the 409 detail and the WARN log line; Sku allows up
   // to 255 chars including control characters. Strip CR/LF and cap the length so a hostile SKU cannot
-  // forge log lines or reflect unbounded input. Mirrors ProductNotFoundException.bounded().
+  // forge log lines or reflect unbounded input. Uses the shared BoundedText.
   static String duplicateSkuDetail(String sku) {
-    String sanitized = sku.replaceAll("[\\r\\n]+", " ");
-    String bounded = sanitized.length() > 32 ? sanitized.substring(0, 32) + "..." : sanitized;
-    return "A product with SKU '" + bounded + "' already exists.";
+    return "A product with SKU '" + BoundedText.of(sku) + "' already exists.";
   }
 
   private static ProductRow toRow(Product product) {

@@ -23,23 +23,33 @@ GATEWAY_URL="${GATEWAY_URL:-http://127.0.0.1:9080}"
 FORGED_IP="203.0.113.66"
 
 pass() { printf 'PASS %s - %s\n' "$1" "$2"; }
-fail_case() { printf 'FAIL %s - %s\n' "$1" "$2" >&2; exit 1; }
+fail_check() { printf 'FAIL %s - %s\n' "$1" "$2" >&2; exit 1; }
 
+# docker logs --since has one-second resolution: step past the boundary so earlier lines are excluded.
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 sleep 1
 status="$(curl -s -o /dev/null -w '%{http_code}' \
   -H "X-Forwarded-For: $FORGED_IP" \
   "$GATEWAY_URL/auth/me")"
 [ "$status" = "401" ] \
-  || fail_case SEC-AUDIT-IP-FROM-GATEWAY "expected anonymous /auth/me to be 401 through the gateway, got $status"
+  || fail_check SEC-AUDIT-IP-FROM-GATEWAY "expected anonymous /auth/me to be 401 through the gateway, got $status"
 
-# Give the audit line a moment to reach the container log.
-sleep 2
-logs="$(docker compose logs --no-color --since "$since" auth-service 2>/dev/null || true)"
-printf '%s\n' "$logs" | grep -F 'security_audit' | grep -F 'path=/auth/me' | grep -q 'reason=no_session' \
-  || fail_case SEC-AUDIT-IP-FROM-GATEWAY "no audit line was recorded for the probe request"
+# Poll (bounded) until the probe's audit line reaches the container log.
+audited=0
+attempt=0
+while [ "$attempt" -lt 20 ]; do
+  logs="$(docker compose logs --no-color --since "$since" auth-service 2>/dev/null || true)"
+  if printf '%s\n' "$logs" | grep -F 'security_audit' | grep -F 'path=/auth/me' | grep -q 'reason=no_session'; then
+    audited=1
+    break
+  fi
+  attempt=$((attempt + 1))
+  sleep 0.5
+done
+[ "$audited" -eq 1 ] \
+  || fail_check SEC-AUDIT-IP-FROM-GATEWAY "no audit line was recorded for the probe request"
 if printf '%s\n' "$logs" | grep -F -q "$FORGED_IP"; then
-  fail_case SEC-AUDIT-IP-FROM-GATEWAY "auth-service logged the browser-supplied X-Forwarded-For address"
+  fail_check SEC-AUDIT-IP-FROM-GATEWAY "auth-service logged the browser-supplied X-Forwarded-For address"
 fi
 pass SEC-AUDIT-IP-FROM-GATEWAY "audit client address comes from the gateway, not a forged X-Forwarded-For"
 success "gateway live security checks completed"

@@ -440,16 +440,14 @@ class AuthController {
   @PostMapping("/logout")
   ResponseEntity<?> logout(HttpServletRequest request) {
     Optional<String> sid = sessionId(request);
-    Optional<SessionRecord> session = sid.flatMap(this::session);
-    if (session.isEmpty()) {
-      // The logout may have raced a refresh-rotation: the browser still sends the OLD sid
-      // while the live session already moved to its successor (rotated:{old} -> new, short
-      // grace). Treat that as the live session — a full, CSRF-checked logout — otherwise the
-      // rotated session survives "Sign out" and the in-flight API response re-installs its
-      // cookie. CSRF stays bound to the sid the browser presented (the XSRF token it holds
-      // was issued for that sid), and deleteSession(old) follows the breadcrumb to delete new.
-      session = sid.flatMap(sessionIndexes::rotatedSuccessor).flatMap(this::session);
-    }
+    // If sess:{sid} is gone, the logout may have raced a refresh-rotation: the browser still sends
+    // the OLD sid while the live session already moved to its successor (rotated:{old} -> new,
+    // short grace). Treat that as the live session — a full, CSRF-checked logout — otherwise the
+    // rotated session survives "Sign out" and the in-flight API response re-installs its cookie.
+    // CSRF stays bound to the sid the browser presented (the XSRF token it holds was issued for
+    // that sid), and deleteSession(old) follows the breadcrumb to delete new.
+    Optional<SessionRecord> session = sid.flatMap(this::session)
+        .or(() -> sid.flatMap(sessionIndexes::rotatedSuccessor).flatMap(this::session));
     if (session.isEmpty()) {
       String continuation = logoutContinuation(
           request,

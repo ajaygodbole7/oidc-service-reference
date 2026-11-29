@@ -4,10 +4,11 @@ import com.example.commerce.order.domain.IdempotencyKey;
 import com.example.commerce.order.domain.Order;
 import com.example.commerce.order.domain.OrderId;
 import com.example.commerce.order.domain.OrderRepository;
+import com.example.commerce.security.AuthorizationDeniedException;
 import com.example.commerce.security.CommercePrincipal;
 import com.example.commerce.security.DecisionTrace;
-import com.example.commerce.security.AuthorizationDeniedException;
 import com.example.commerce.security.ScopeAuthorizer;
+import com.example.commerce.web.error.BoundedText;
 import com.example.commerce.web.pagination.CursorPaginator;
 import com.example.commerce.web.pagination.Page;
 import com.example.commerce.web.tsid.TsidGenerator;
@@ -158,7 +159,7 @@ public class OrderApplicationService {
   public OrderResult getOrder(CommercePrincipal principal, OrderId orderId) {
     DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, ORDERS_READ);
     Order order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new OrderNotFoundException("order not found: " + bounded(orderId.value())));
+        .orElseThrow(() -> new OrderNotFoundException("order not found: " + BoundedText.of(orderId.value())));
     DecisionTrace ownerTrace = requireOwner(principal, order, ORDER_READ);
     return new OrderResult(order, List.of(scopeTrace, ownerTrace));
   }
@@ -189,12 +190,12 @@ public class OrderApplicationService {
   public OrderResult cancelOrder(CommercePrincipal principal, OrderId orderId) {
     DecisionTrace scopeTrace = scopeAuthorizer.requireScope(principal, ORDERS_WRITE);
     Order order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new OrderNotFoundException("order not found: " + bounded(orderId.value())));
+        .orElseThrow(() -> new OrderNotFoundException("order not found: " + BoundedText.of(orderId.value())));
     DecisionTrace ownerTrace = requireOwner(principal, order, ORDER_CANCEL);
     try {
       order.cancel();
     } catch (IllegalStateException e) {
-      throw new OrderAlreadyCancelledException("order already cancelled: " + bounded(orderId.value()), e);
+      throw new OrderAlreadyCancelledException("order already cancelled: " + BoundedText.of(orderId.value()), e);
     }
     orderRepository.save(order);
     return new OrderResult(order, List.of(scopeTrace, ownerTrace));
@@ -228,7 +229,7 @@ public class OrderApplicationService {
     String subject = "user:" + principal.subject();
     String resource = orderResource(order.id());
     if (!order.ownerSub().equals(principal.subject())) {
-      throw new OrderNotFoundException("order not found: " + bounded(order.id().value()));
+      throw new OrderNotFoundException("order not found: " + BoundedText.of(order.id().value()));
     }
     return DecisionTrace.owner(true, subject, resource, permission, "owner_match");
   }
@@ -237,12 +238,5 @@ public class OrderApplicationService {
   private static DecisionTrace ownerScopedListTrace(CommercePrincipal principal) {
     return DecisionTrace.owner(
         true, "user:" + principal.subject(), "order:*", ORDER_READ, "owner_scoped_list");
-  }
-
-  // The order id is caller-supplied (a path variable) and is echoed into the RFC 9457 detail and the
-  // log line: strip CR/LF (no forged log lines) and bound the length, as cart-service does.
-  private static String bounded(String value) {
-    String sanitized = value.replaceAll("[\\r\\n]+", " ");
-    return sanitized.length() > 32 ? sanitized.substring(0, 32) + "..." : sanitized;
   }
 }

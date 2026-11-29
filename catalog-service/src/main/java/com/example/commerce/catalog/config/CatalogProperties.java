@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
@@ -46,7 +47,7 @@ public class CatalogProperties {
       @NotNull URI jwksUri,
       String rolesClaimPath,
       // Clients allowed to have obtained a user token (azp, else client_id): the BFF only.
-      java.util.Set<String> allowedClients) {
+      Set<String> allowedClients) {
 
     public Oidc {
       if (audience == null || audience.isBlank()) {
@@ -56,8 +57,8 @@ public class CatalogProperties {
         rolesClaimPath = CommerceJwtValidator.DEFAULT_ROLES_CLAIM_PATH;
       }
       allowedClients = allowedClients == null || allowedClients.isEmpty()
-          ? java.util.Set.of("commerce-auth")
-          : java.util.Set.copyOf(allowedClients);
+          ? Set.of(CommerceJwtValidator.DEFAULT_ALLOWED_CLIENT)
+          : Set.copyOf(allowedClients);
     }
   }
 }

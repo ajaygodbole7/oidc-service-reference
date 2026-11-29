@@ -66,9 +66,7 @@ final class CartServicePrincipalFilter extends OncePerRequestFilter {
     } catch (AuthorizationDeniedException exception) {
       // Valid token, authenticated caller, missing grant: RFC 6750 insufficient_scope (403).
       LOG.warn("cart S2S token lacks the required scope: {}", boundedCause(exception));
-      response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"insufficient_scope\"");
-      problemDetailWriter.write(
-          response, HttpStatus.FORBIDDEN, "insufficient-scope", "Forbidden", "insufficient scope");
+      problemDetailWriter.writeInsufficientScope(response);
       return;
     }
     filterChain.doFilter(request, response);

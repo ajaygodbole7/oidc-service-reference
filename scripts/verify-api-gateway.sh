@@ -34,18 +34,6 @@ grep -A4 -F "id: api-catalog-update" "$apisix_yaml" | grep -F -q "methods: [PUT]
 grep -A8 -F "id: api-order-cancel" "$apisix_yaml" | grep -F -q '["uri", "~~", "^/api/orders/[^/]+/cancel$"]' \
   || fail "$apisix_yaml order cancel route must use a vars regex instead of a mid-path wildcard"
 
-# Anonymous catalog GET routes skip bff-session, so its inbound identity-header
-# scrub never runs — they must instead carry a proxy-rewrite that removes the
-# client-supplied Authorization header (plus the identity-header set).
-for route in api-catalog-list api-catalog-detail; do
-  grep -A6 -F "id: $route" "$apisix_yaml" | grep -F -q "proxy-rewrite" \
-    || fail "$apisix_yaml $route must scrub client headers via proxy-rewrite"
-done
-grep -A30 -F "id: api-catalog-list" "$apisix_yaml" | grep -F -q "remove:" \
-  || fail "$apisix_yaml catalog proxy-rewrite must declare a headers.remove list"
-grep -A30 -F "id: api-catalog-list" "$apisix_yaml" | grep -F -q "Authorization" \
-  || fail "$apisix_yaml catalog proxy-rewrite must remove the Authorization header"
-
 # route_block <id>: the lines of one route, from its "- id:" to the next route.
 route_block() {
   awk -v id="$1" '
@@ -54,6 +42,18 @@ route_block() {
     inside { print }
   ' "$apisix_yaml"
 }
+
+# Anonymous catalog GET routes skip bff-session, so its inbound identity-header
+# scrub never runs — they must instead carry a proxy-rewrite that removes the
+# client-supplied Authorization header (plus the identity-header set).
+for route in api-catalog-list api-catalog-detail; do
+  route_block "$route" | grep -F -q "proxy-rewrite" \
+    || fail "$apisix_yaml $route must scrub client headers via proxy-rewrite"
+done
+route_block api-catalog-list | grep -F -q "remove:" \
+  || fail "$apisix_yaml catalog proxy-rewrite must declare a headers.remove list"
+route_block api-catalog-list | grep -E -q '^ +- Authorization$' \
+  || fail "$apisix_yaml catalog proxy-rewrite must remove the Authorization header"
 
 # Anonymous catalog reads need no session, so the session cookie (and XSRF cookie) must not be
 # forwarded to catalog-service: least exposure of the BFF's session handle.
