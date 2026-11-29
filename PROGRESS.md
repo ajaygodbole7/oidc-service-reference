@@ -46,7 +46,8 @@ Verified, watched: red-first for every code change; `verify-all.sh` EXIT 0; `ver
 destroyed" right after the harness restarted APISIX; the case then passed 3/3 standalone and in the
 full rerun); browser E2E 16 passed / 2 skipped / 0 failed.
 Follow-ups: harden `cart-live.spec.ts` SEC-NON-COMMERCE-AUD to wait for the SPA to settle before
-`apiFetch` (navigation race after APISIX restart); APISIX 3.21 upgrade slice; Postgres 19 decision.
+`apiFetch` (navigation race after APISIX restart). Version upgrades (APISIX 3.21, Postgres 19) are
+deliberately NOT pursued (human decision 2026-11-29: they do not strengthen the OIDC teaching proof).
 Out of scope (human-directed): eCommerce correctness findings (parked in `git stash`).
 
 Earlier slice (historical):
