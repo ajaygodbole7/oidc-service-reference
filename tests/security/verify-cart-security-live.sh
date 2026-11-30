@@ -16,7 +16,7 @@ warn_low_disk 3
 # scopes, which the catalog and order live gates then rely on.
 #
 # catalog:write is deliberately NOT here: it is a realm role conferred by the /merchants group and
-# merged from realm_access.roles by CommerceJwtValidator, not a client scope. Requesting it at login
+# read from realm_access.roles into the principal's ROLES (kept separate from scopes), not a client scope. Requesting it at login
 # makes Keycloak's commerce-auth client reject the authorize with invalid_scope, which bounces the
 # browser back to "/" and breaks every subsequent login (catalog/checkout/order). Keep this list in
 # lockstep with the compose.yaml / auth-service application.yml OIDC_SCOPES default (also

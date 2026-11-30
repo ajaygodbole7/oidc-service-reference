@@ -18,14 +18,6 @@ Cart and order additionally check an intrinsic, server-set `owner_sub` data attr
 application service (a non-owner targeting a specific id gets **404**, so ids cannot be
 enumerated). Catalog writes need only the `catalog:write` capability at gate 3.
 
-Run the draft (read-only) runners from the repo root:
-
-```sh
-sh tests/security/verify-cart-security-draft.sh
-sh tests/security/verify-catalog-security-draft.sh
-sh tests/security/verify-order-payment-security-draft.sh
-```
-
 Run the live runners against the stack (they start or reuse it), or all of them at once with
 `sh scripts/verify-live-all.sh`:
 
@@ -35,8 +27,8 @@ sh tests/security/verify-catalog-security-live.sh
 sh tests/security/verify-order-payment-security-live.sh
 ```
 
-The draft runner is read-only. It does not mint tokens, clear traces, or call destructive
-fixture endpoints. The cart live runner starts or reuses the local stack, enables the
+The case catalogs (`*-cases.tsv`) are checked for shape and unique ids by `scripts/verify-all.sh`
+(`HARNESS-SEC-CATALOG`). The cart live runner starts or reuses the local stack, enables the
 cart-service `test-fixture` profile only for harness endpoints, and restores the default local
 Auth Service scopes after any audience/scope mutation case. Every runner prints stable IDs and
 pass/fail states only — no tokens, cookies, secrets, or full response bodies.

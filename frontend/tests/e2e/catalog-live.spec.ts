@@ -86,7 +86,7 @@ test("SEC-CATALOG-ANONYMOUS-READ-ONLY: authenticated non-merchant write denied a
   test.skip(process.env.E2E_FULL_STACK !== "1", "requires live local stack");
 
   // alice authenticates but is not a merchant, so her token lacks the catalog:write
-  // scope. The write is denied at the scope gate (missing catalog:write), 403.
+  // role. The write is denied at gate 3 (requireRole catalog:write), 403.
   await loginAs(page, "alice");
   const csrf = await csrfHeaders(page);
 
@@ -107,7 +107,7 @@ test("SEC-CATALOG-ANONYMOUS-READ-ONLY: authenticated non-merchant write denied a
   expect(update.body).not.toMatch(TOKEN_MATERIAL_RE);
 });
 
-test("SEC-CATALOG-ANONYMOUS-READ-ONLY: merchant write succeeds with the catalog:write scope", async ({
+test("SEC-CATALOG-ANONYMOUS-READ-ONLY: merchant write succeeds with the catalog:write role", async ({
   page
 }) => {
   test.skip(process.env.E2E_FULL_STACK !== "1", "requires live local stack");

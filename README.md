@@ -17,6 +17,12 @@ This repo adapts the proven BFF/OIDC front door from
 real domain services, Postgres persistence, client-credentials service calls, and security
 verification harnesses that prove the boundaries still hold.
 
+**How it was built:** I set the design and the security rules; AI coding agents (Claude Code and
+Codex) wrote most of the code in a test-first loop, and nothing counted as done until the live
+security checks passed. `AGENTS.md`, `PLAN.md`, and `PROGRESS.md` are that loop's working files.
+The [plain-English explainer](docs/idea-in-plain-english.md) was drafted by an independent agent
+review of the code and checked against it.
+
 ## What This Proves
 
 - The browser holds only an opaque, HttpOnly session cookie (`__Host-sid` over HTTPS; a bare `sid`

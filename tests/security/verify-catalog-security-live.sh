@@ -74,7 +74,7 @@ info "evidence is bounded: stable IDs, service health, and pass/fail only; no to
 # Catalog needs no scope juggling (the merchant user gets catalog:write from IdP group
 # membership) and no test-fixture profile (anonymous reads need no session). When the realm
 # or the catalog image changed, bring the stack up fresh so Keycloak re-imports the realm
-# (the merchant user + catalog:write scope) and catalog-service is rebuilt.
+# (the merchant user + the group-conferred catalog:write role) and catalog-service is rebuilt.
 if [ "${CATALOG_SECURITY_SKIP_UP:-0}" = "1" ]; then
   info "using already-running stack (CATALOG_SECURITY_SKIP_UP=1)"
 else
@@ -88,7 +88,7 @@ docker compose restart apisix >/dev/null
 wait_responding "APISIX" "http://127.0.0.1:9080/auth/me" 120
 
 # Baseline: anonymous read-only, non-merchant write denial (denied at the scope gate,
-# missing catalog:write), and merchant write allowed (catalog:write scope). One grep covers
+# missing the catalog:write role), and merchant write allowed (catalog:write role). One grep covers
 # all three cases.
 clear_test_products
 if should_run SEC-CATALOG-ANONYMOUS-READ-ONLY; then

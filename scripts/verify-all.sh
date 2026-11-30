@@ -102,9 +102,14 @@ sh scripts/verify-cart-service.sh
 sh scripts/verify-catalog-service.sh
 sh scripts/verify-order-service.sh
 sh scripts/verify-payment-service.sh
-sh tests/security/verify-cart-security-draft.sh
-sh tests/security/verify-catalog-security-draft.sh
-sh tests/security/verify-order-payment-security-draft.sh
+
+# Security case catalogs: every row is id|purpose|command|expected|remediation, and ids are unique.
+catalog_rows=$(grep -h -v '^#' tests/security/*-cases.tsv | grep -v '^$')
+printf '%s\n' "$catalog_rows" | awk -F'|' 'NF != 5 { bad = 1 } END { exit bad }' \
+  || fail_check HARNESS-SEC-CATALOG "every tests/security/*-cases.tsv row must have exactly 5 '|' fields"
+duplicate_ids=$(printf '%s\n' "$catalog_rows" | cut -d'|' -f1 | sort | uniq -d)
+[ -z "$duplicate_ids" ] || fail_check HARNESS-SEC-CATALOG "duplicate SEC ids in the case catalogs: $duplicate_ids"
+pass HARNESS-SEC-CATALOG "security case catalogs are well-formed with unique ids"
 
 if command -v docker >/dev/null 2>&1; then
   if docker compose ps >/tmp/oidc-service-reference-compose-ps.out 2>/dev/null; then
