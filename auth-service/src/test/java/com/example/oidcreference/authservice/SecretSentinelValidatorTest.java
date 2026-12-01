@@ -164,19 +164,22 @@ class SecretSentinelValidatorTest {
     var props = properties("real-secret", REAL_KEY, "");
     var env = new MockEnvironment();
     env.setActiveProfiles("local");
-    new SecretSentinelValidator(props, env).validateOnReady();
-    // reached here without throwing — local dev must not require APP_BASE_URL
+    // local dev must not require APP_BASE_URL
+    org.assertj.core.api.Assertions.assertThatCode(() -> new SecretSentinelValidator(props, env).validateOnReady())
+        .doesNotThrowAnyException();
   }
 
   @Test
-  void warnsButPasses_underExplicitLocalProfile() {
+  void warnsButPasses_underExplicitLocalProfile(CapturedOutput output) {
     // An explicit local-dev profile (local/dev/test) is allow-listed: the
     // sentinel warns but does not abort boot.
     var props = properties("real-secret", COOKIE_KEY_SENTINEL);
     var env = new MockEnvironment();
     env.setActiveProfiles("local");
-    new SecretSentinelValidator(props, env).validateOnReady();
-    // reached here without throwing — local profile must not fail closed
+    // local profile must not fail closed, but it must still warn
+    org.assertj.core.api.Assertions.assertThatCode(() -> new SecretSentinelValidator(props, env).validateOnReady())
+        .doesNotThrowAnyException();
+    assertThat(output.getAll()).contains("APP_COOKIE_SIGNING_KEY is the local-dev sentinel");
   }
 
   @Test
@@ -186,8 +189,9 @@ class SecretSentinelValidatorTest {
     var props = properties("real-secret", REAL_KEY, "https://app.example", "http://keycloak:8080");
     var env = new MockEnvironment();
     env.setActiveProfiles("local");
-    new SecretSentinelValidator(props, env).validateOnReady();
-    // reached here without throwing — local dev must not require https to the IdP
+    // local dev must not require https to the IdP
+    org.assertj.core.api.Assertions.assertThatCode(() -> new SecretSentinelValidator(props, env).validateOnReady())
+        .doesNotThrowAnyException();
   }
 
   @Test
@@ -207,8 +211,9 @@ class SecretSentinelValidatorTest {
     var props = properties("real-secret", REAL_KEY, "https://app.example", "https://idp.example");
     var env = new MockEnvironment();
     env.setActiveProfiles("prod");
-    new SecretSentinelValidator(props, env).validateOnReady();
-    // reached here without throwing — an https issuer is allowed in any profile
+    // an https issuer is allowed in any profile
+    org.assertj.core.api.Assertions.assertThatCode(() -> new SecretSentinelValidator(props, env).validateOnReady())
+        .doesNotThrowAnyException();
   }
 
   private static AuthProperties properties(String clientSecret, String cookieKey) {

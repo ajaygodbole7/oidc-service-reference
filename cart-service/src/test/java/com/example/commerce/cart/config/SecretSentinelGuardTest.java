@@ -72,8 +72,8 @@ class SecretSentinelGuardTest {
     env.setActiveProfiles("staging");
     env.setProperty("cart.oidc.jwks-uri", HTTPS_JWKS);
     env.setProperty("spring.datasource.password", "real-password");
-    // No exception: https JWKS + a real datasource password is a clean non-local boot.
-    new SecretSentinelGuard(env).validateOnStartup();
+    // https JWKS + a real datasource password is a clean non-local boot.
+    org.assertj.core.api.Assertions.assertThatCode(() -> new SecretSentinelGuard(env).validateOnStartup()).doesNotThrowAnyException();
   }
 
   @Test

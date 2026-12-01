@@ -66,7 +66,9 @@ class SecretSentinelTest {
 
   @Test
   void requireHttps_allowsHttpsAndSkipsAnUnsetProperty() {
-    SecretSentinel.requireHttps("order.cart.token-uri", "HTTPS://idp.example/token", "X");
-    SecretSentinel.requireHttps("order.cart.token-uri", null, "X");
+    org.assertj.core.api.Assertions.assertThatCode(() -> SecretSentinel.requireHttps("order.cart.token-uri", "HTTPS://idp.example/token", "X"))
+        .doesNotThrowAnyException();
+    org.assertj.core.api.Assertions.assertThatCode(() -> SecretSentinel.requireHttps("order.cart.token-uri", null, "X"))
+        .doesNotThrowAnyException();
   }
 }

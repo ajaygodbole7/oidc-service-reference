@@ -142,12 +142,18 @@ class SessionIndexes {
     }
     Set<String> remaining = stateStore.members(key);
     if (!remaining.isEmpty()) {
+      // The key embeds the subject (personal data) or the IdP sid (a session identifier), so log
+      // only the index type and a hash, the same convention SecurityAudit uses. Never the raw key.
+      String index = key.substring(0, key.indexOf(':') + 1);
+      String keyHash = SecurityAudit.hashSid(key);
       log.warn(
-          "session index drain incomplete after {} passes; key={} remaining_members={}",
+          "session index drain incomplete after {} passes; index={} key_hash={} remaining_members={}",
           MAX_DRAIN_PASSES,
-          key,
+          index,
+          keyHash,
           remaining.size());
-      throw new IllegalStateException("session index drain incomplete for " + key);
+      throw new IllegalStateException(
+          "session index drain incomplete for " + index + " key_hash=" + keyHash);
     }
     return deleted;
   }

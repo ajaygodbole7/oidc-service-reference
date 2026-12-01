@@ -188,6 +188,6 @@ class SecretSentinelGuardTest {
     env.setProperty("order.payment.token-uri", "https://idp.example/token");
     env.setProperty("order.payment.authorize-uri", "https://payment.example/internal/payments/authorize");
 
-    new SecretSentinelGuard(env).validateOnStartup();
+    org.assertj.core.api.Assertions.assertThatCode(() -> new SecretSentinelGuard(env).validateOnStartup()).doesNotThrowAnyException();
   }
 }

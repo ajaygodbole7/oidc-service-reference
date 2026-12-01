@@ -24,8 +24,7 @@ class SecretSentinelGuardTest {
     env.setActiveProfiles("local");
     env.setProperty("payment.oidc.jwks-uri", HTTP_JWKS);
     env.setProperty("spring.datasource.password", "real-password");
-    // Reaching here without throwing is the assertion: local profile keeps http jwks allowed.
-    new SecretSentinelGuard(env).validateOnStartup();
+    org.assertj.core.api.Assertions.assertThatCode(() -> new SecretSentinelGuard(env).validateOnStartup()).doesNotThrowAnyException();
   }
 
   @Test

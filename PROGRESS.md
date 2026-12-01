@@ -22,6 +22,22 @@ Every session must leave these sections populated:
 
 ## Current slice
 
+Java review follow-up — ACCEPTED 2026-11-30 (local commit, not pushed). A whole-repo review with the
+java-code-review rule pack (4 parallel reviewers) found 0 blocking issues. Fixed only the
+security-relevant findings, per the human's scope ("this is a security reference"):
+- `SessionIndexes` drain failure logged the raw index key (`sub_sessions:{sub}` / `idp_sid:{sid}`)
+  and put it in the exception message. It now logs the index type plus `SecurityAudit.hashSid(key)`.
+  Red first: `SessionIndexesTest.drainFailsClosedWhenConcurrentAddsNeverQuiesce` failed on the raw
+  key in the exception message, then passed.
+- 9 secret-sentinel/config tests that passed only by not throwing now assert
+  `doesNotThrowAnyException()`; `warnsButPasses_underExplicitLocalProfile` also asserts the WARN line.
+Dropped as out of scope: cart transaction around the catalog HTTP call, starter properties
+validation, cart-clear logging, naming/style rules (TS05/TS08/JN02/SP08/LG01 default-config noise).
+Verified, watched: `verify-all.sh` EXIT 0; live `SEC-BACKCHANNEL-LOGOUT` PASS (exercises
+SessionIndexes).
+
+Previous slice (historical):
+
 Access matrix — ACCEPTED 2026-11-30 (local commit, not pushed). The 14 sample `SEC-*` checks proved
 one example per attack; `SEC-ACCESS-MATRIX` now proves every reachable surface against every caller.
 - `tests/security/access-matrix.tsv`: 132 cells (surface x caller), expected status written from the
@@ -2225,3 +2241,8 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   10 mismatches were wrong expectations, corrected from the docs; no code changes to services or
   gateway. Also removed the stale "Nothing is built yet" phrase from AGENTS.md (human approved via
   /doctor). verify-all EXIT 0, verify-live-all EXIT 0, watched. Committed locally; stack torn down.
+- 2026-11-30 19:45 — Claude — whole-repo Java review (java-code-review skill, 4 parallel reviewers):
+  0 blocking. Fixed the security-relevant items only: raw subject/IdP sid in the SessionIndexes
+  drain-failure log and exception (now hashed, red-first test), and real assertions in 9
+  secret-sentinel tests. verify-all EXIT 0 (after restarting Colima, which had stopped),
+  SEC-BACKCHANNEL-LOGOUT live PASS. Committed locally; stack torn down.

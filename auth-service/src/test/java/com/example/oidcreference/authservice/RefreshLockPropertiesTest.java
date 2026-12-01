@@ -110,9 +110,10 @@ class RefreshLockPropertiesTest {
 
   @Test
   void defaultDistributedLeaseCoversDefaultIdpTimeoutsPlusMargin() {
-    RefreshLockConfig.validateDistributedLeaseBudget(
-        Duration.ofSeconds(20),
-        Duration.ofSeconds(3),
-        Duration.ofSeconds(5));
+    org.assertj.core.api.Assertions.assertThatCode(() -> RefreshLockConfig.validateDistributedLeaseBudget(
+            Duration.ofSeconds(20),
+            Duration.ofSeconds(3),
+            Duration.ofSeconds(5)))
+        .doesNotThrowAnyException();
   }
 }

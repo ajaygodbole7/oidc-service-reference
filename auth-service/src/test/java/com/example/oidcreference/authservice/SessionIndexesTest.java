@@ -238,7 +238,9 @@ class SessionIndexesTest {
   }
 
   @Test
-  void drainFailsClosedWhenConcurrentAddsNeverQuiesce() {
+  @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+  void drainFailsClosedWhenConcurrentAddsNeverQuiesce(
+      org.springframework.boot.test.system.CapturedOutput output) {
     InMemoryStateStore store = new AddOnEveryMembersStore(
         "sub_sessions:alice", "storm", sessionForSubject("alice"), JSON);
     SessionIndexes indexes = new SessionIndexes(store, JSON);
@@ -248,7 +250,14 @@ class SessionIndexesTest {
 
     org.assertj.core.api.Assertions.assertThatThrownBy(() -> indexes.deleteBySubject("alice"))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("session index drain incomplete");
+        .hasMessageContaining("session index drain incomplete")
+        .message().doesNotContain("alice");
+    // The subject is personal data and the IdP sid is a session identifier: neither may reach the
+    // log raw. Only the index type and a hash (the SecurityAudit convention) are logged.
+    assertThat(output.getAll())
+        .contains("session index drain incomplete")
+        .doesNotContain("sub_sessions:alice")
+        .contains(SecurityAudit.hashSid("sub_sessions:alice"));
   }
 
   @Test
