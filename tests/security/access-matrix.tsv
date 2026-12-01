@@ -1,0 +1,160 @@
+# Access matrix: every reachable surface x every caller, expected result written from the policy
+# (AGENTS.md, docs/authorization-model.md), not from what the code happens to do.
+#
+# surface : METHOD + path template exactly as the controller maps it (the coverage gate in
+#           scripts/verify-all.sh fails if any controller mapping or APISIX route has no row)
+# via     : gw = through APISIX at the SPA origin; svc:<host>:<port> = straight to the service on the
+#           internal network, skipping the gateway
+# caller  : see the CALLERS table in frontend/tests/e2e/access-matrix-live.spec.ts
+# expect  : an HTTP status (2xx accepted as a class), or a pointer for a cell that cannot be driven
+#           live: unit:<TestClass>#<method> or e2e:<spec file> (counted as "covered elsewhere")
+#
+# Every live response body is also checked for token material.
+#
+# surface|via|path|caller|expect|why
+
+# ---------- cart (gate 3 scope + intrinsic owner_sub) ----------
+GET /api/cart|gw|/api/cart|anon|401|no session, fetch gets 401 not a login redirect
+GET /api/cart|gw|/api/cart|forged-sid|401|unknown session id resolves to nothing
+GET /api/cart|gw|/api/cart|anon-bearer|401|a browser bearer never substitutes for a session
+GET /api/cart|gw|/api/cart|alice|200|own cart
+GET /api/cart|gw|/api/cart|alice-bearer|200|browser bearer is overwritten by the gateway token
+GET /api/cart|svc:cart-service:8083|/api/cart|direct-none|401|service validates the JWT itself
+GET /api/cart|svc:cart-service:8083|/api/cart|direct-garbage|401|not a JWT
+GET /api/cart|svc:cart-service:8083|/api/cart|direct-alg-none|401|unsigned token
+GET /api/cart|svc:cart-service:8083|/api/cart|direct-spoofed|401|identity headers are not identity
+GET /api/cart|svc:cart-service:8083|/api/cart|s2s-cart|401|service token aud=cart-service is not a user token
+GET /api/carts/{cartId}|gw|/api/carts/alice-cart|anon|401|no session
+GET /api/carts/{cartId}|gw|/api/carts/alice-cart|forged-sid|401|no session
+GET /api/carts/{cartId}|gw|/api/carts/alice-cart|alice|200|owner
+GET /api/carts/{cartId}|gw|/api/carts/alice-cart|admin|404|non-owner, 404 so ids cannot be enumerated
+GET /api/carts/{cartId}|gw|/api/carts/alice-cart|merchant|404|merchant role confers nothing on carts
+GET /api/carts/{cartId}|gw|/api/carts/alice-cart|admin-bearer|404|a browser bearer cannot change who you are
+GET /api/carts/{cartId}|svc:cart-service:8083|/api/carts/alice-cart|direct-none|401|no token
+GET /api/carts/{cartId}|svc:cart-service:8083|/api/carts/alice-cart|direct-alg-none|401|unsigned token
+GET /api/carts/{cartId}|svc:cart-service:8083|/api/carts/alice-cart|s2s-cart|401|service token is not a user token
+POST /api/cart/items|gw|/api/cart/items|anon|401|no session
+POST /api/cart/items|gw|/api/cart/items|forged-sid|403|CSRF is checked first and is HMAC-bound to the real session id, so a forged sid is refused there
+POST /api/cart/items|gw|/api/cart/items|alice-no-csrf|403|unsafe method without the CSRF header
+POST /api/cart/items|gw|/api/cart/items|alice-bad-csrf|403|CSRF header that does not match the session
+POST /api/cart/items|gw|/api/cart/items|alice|2xx|add to own cart
+POST /api/cart/items|svc:cart-service:8083|/api/cart/items|direct-none|401|no token
+POST /api/cart/items|svc:cart-service:8083|/api/cart/items|direct-alg-none|401|unsigned token
+POST /api/cart/items|svc:cart-service:8083|/api/cart/items|s2s-cart|401|service token is not a user token
+DELETE /api/cart/items/{productId}|gw|/api/cart/items/6801HWW000000|anon|401|no session
+DELETE /api/cart/items/{productId}|gw|/api/cart/items/6801HWW000000|forged-sid|403|CSRF is checked first and is HMAC-bound to the real session id, so a forged sid is refused there
+DELETE /api/cart/items/{productId}|gw|/api/cart/items/6801HWW000000|alice-no-csrf|403|unsafe method without the CSRF header
+DELETE /api/cart/items/{productId}|gw|/api/cart/items/6801HWW000000|alice|2xx|remove from own cart
+DELETE /api/cart/items/{productId}|svc:cart-service:8083|/api/cart/items/6801HWW000000|direct-none|401|no token
+DELETE /api/cart/items/{productId}|svc:cart-service:8083|/api/cart/items/6801HWW000000|direct-alg-none|401|unsigned token
+
+# ---------- cart internal S2S (order-service client credentials, aud=cart-service) ----------
+GET /internal/carts/by-subject/{subject}|gw|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001|alice|404|no browser route to internal APIs
+GET /internal/carts/by-subject/{subject}|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001|direct-none|401|no token
+GET /internal/carts/by-subject/{subject}|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001|direct-garbage|401|not a JWT
+GET /internal/carts/by-subject/{subject}|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001|direct-alg-none|401|unsigned token
+GET /internal/carts/by-subject/{subject}|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001|direct-spoofed|401|identity headers are not identity
+GET /internal/carts/by-subject/{subject}|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001|s2s-payment|401|token for payment-service is not for cart-service
+GET /internal/carts/by-subject/{subject}|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001|s2s-probe|401|a non-order client is not the expected caller
+GET /internal/carts/by-subject/{subject}|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001|s2s-cart|200|order-service with aud=cart-service is the one allowed caller
+DELETE /internal/carts/by-subject/{subject}/items|gw|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001/items?cartId=alice-cart|alice|404|no browser route to internal APIs
+DELETE /internal/carts/by-subject/{subject}/items|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001/items?cartId=alice-cart|direct-none|401|no token
+DELETE /internal/carts/by-subject/{subject}/items|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001/items?cartId=alice-cart|direct-alg-none|401|unsigned token
+DELETE /internal/carts/by-subject/{subject}/items|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001/items?cartId=alice-cart|s2s-payment|401|token for payment-service is not for cart-service
+DELETE /internal/carts/by-subject/{subject}/items|svc:cart-service:8083|/internal/carts/by-subject/a11ce000-0000-4000-8000-000000000001/items?cartId=alice-cart|s2s-cart|e2e:frontend/tests/e2e/checkout-live.spec.ts|allowed path clears a real cart; proven by a real checkout
+
+# ---------- catalog (anonymous read; write needs the catalog:write role) ----------
+GET /api/catalog/products|gw|/api/catalog/products|anon|200|anonymous read by design
+GET /api/catalog/products|gw|/api/catalog/products|forged-sid|200|anonymous route drops the cookie, so a stale one cannot break it
+GET /api/catalog/products|svc:catalog-service:8084|/api/catalog/products|direct-none|200|anonymous read by design
+GET /api/catalog/products/{productId}|gw|/api/catalog/products/6801HWW000000|anon|200|anonymous read by design
+GET /api/catalog/products/{productId}|svc:catalog-service:8084|/api/catalog/products/6801HWW000000|direct-none|200|anonymous read by design
+POST /api/catalog/products|gw|/api/catalog/products|anon|401|no session
+POST /api/catalog/products|gw|/api/catalog/products|anon-bearer|401|anonymous route family must not let a browser bearer through
+POST /api/catalog/products|gw|/api/catalog/products|forged-sid|403|CSRF is checked first and is HMAC-bound to the real session id, so a forged sid is refused there
+POST /api/catalog/products|gw|/api/catalog/products|alice|403|customer lacks the catalog:write role
+POST /api/catalog/products|gw|/api/catalog/products|admin|403|admin realm role is not catalog:write
+POST /api/catalog/products|gw|/api/catalog/products|merchant-no-csrf|403|unsafe method without the CSRF header
+POST /api/catalog/products|gw|/api/catalog/products|merchant|201|the /merchants group confers catalog:write
+POST /api/catalog/products|svc:catalog-service:8084|/api/catalog/products|direct-none|401|no token
+POST /api/catalog/products|svc:catalog-service:8084|/api/catalog/products|direct-alg-none|401|unsigned token claiming the role
+POST /api/catalog/products|svc:catalog-service:8084|/api/catalog/products|direct-spoofed|401|X-Roles and friends are not identity
+POST /api/catalog/products|svc:catalog-service:8084|/api/catalog/products|s2s-cart|401|service token is not a user token
+PUT /api/catalog/products/{productId}|gw|/api/catalog/products/6801HWW000000|anon|401|no session
+PUT /api/catalog/products/{productId}|gw|/api/catalog/products/6801HWW000000|forged-sid|403|CSRF is checked first and is HMAC-bound to the real session id, so a forged sid is refused there
+PUT /api/catalog/products/{productId}|gw|/api/catalog/products/6801HWW000000|alice|403|customer lacks the catalog:write role
+PUT /api/catalog/products/{productId}|gw|/api/catalog/products/6801HWW000000|admin|403|admin realm role is not catalog:write
+PUT /api/catalog/products/{productId}|gw|/api/catalog/products/6801HWW000000|merchant-no-csrf|403|unsafe method without the CSRF header
+PUT /api/catalog/products/{productId}|gw|/api/catalog/products/6801HWW000000|merchant|e2e:frontend/tests/e2e/catalog-live.spec.ts|allowed path edits real seed data; proven by the merchant edit flow
+PUT /api/catalog/products/{productId}|svc:catalog-service:8084|/api/catalog/products/6801HWW000000|direct-none|401|no token
+PUT /api/catalog/products/{productId}|svc:catalog-service:8084|/api/catalog/products/6801HWW000000|direct-alg-none|401|unsigned token claiming the role
+
+# ---------- orders (gate 3 scope + intrinsic owner_sub) ----------
+POST /api/orders/checkout|gw|/api/orders/checkout|anon|401|no session
+POST /api/orders/checkout|gw|/api/orders/checkout|forged-sid|403|CSRF is checked first and is HMAC-bound to the real session id, so a forged sid is refused there
+POST /api/orders/checkout|gw|/api/orders/checkout|alice-no-csrf|403|unsafe method without the CSRF header
+POST /api/orders/checkout|gw|/api/orders/checkout|alice|e2e:frontend/tests/e2e/order-live.spec.ts|allowed path places a real order and payment; proven by checkout replay/collision
+POST /api/orders/checkout|svc:order-service:8086|/api/orders/checkout|direct-none|401|no token
+POST /api/orders/checkout|svc:order-service:8086|/api/orders/checkout|direct-alg-none|401|unsigned token
+POST /api/orders/checkout|svc:order-service:8086|/api/orders/checkout|s2s-cart|401|service token is not a user token
+GET /api/orders|gw|/api/orders|anon|401|no session
+GET /api/orders|gw|/api/orders|forged-sid|401|no session
+GET /api/orders|gw|/api/orders|alice|200|own history (identity-scoped list)
+GET /api/orders|svc:order-service:8086|/api/orders|direct-none|401|no token
+GET /api/orders|svc:order-service:8086|/api/orders|direct-alg-none|401|unsigned token
+GET /api/orders|svc:order-service:8086|/api/orders|direct-spoofed|401|identity headers are not identity
+GET /api/orders/{orderId}|gw|/api/orders/alice-order|anon|401|no session
+GET /api/orders/{orderId}|gw|/api/orders/alice-order|alice|200|owner
+GET /api/orders/{orderId}|gw|/api/orders/alice-order|admin|404|non-owner, 404 so ids cannot be enumerated
+GET /api/orders/{orderId}|gw|/api/orders/alice-order|merchant|404|non-owner
+GET /api/orders/{orderId}|svc:order-service:8086|/api/orders/alice-order|direct-alg-none|401|unsigned token naming alice
+POST /api/orders/{orderId}/cancel|gw|/api/orders/alice-order/cancel|anon|401|no session
+POST /api/orders/{orderId}/cancel|gw|/api/orders/alice-order/cancel|forged-sid|403|CSRF is checked first and is HMAC-bound to the real session id, so a forged sid is refused there
+POST /api/orders/{orderId}/cancel|gw|/api/orders/alice-order/cancel|alice-no-csrf|403|unsafe method without the CSRF header
+POST /api/orders/{orderId}/cancel|gw|/api/orders/alice-order/cancel|admin|404|non-owner cannot cancel
+POST /api/orders/{orderId}/cancel|gw|/api/orders/alice-order/cancel|merchant|404|non-owner cannot cancel
+POST /api/orders/{orderId}/cancel|gw|/api/orders/alice-order/cancel|alice|unit:OrderApplicationServiceTest#cancel_order_allows_the_owner|allowed path would cancel the seed order; owner cancel is unit-tested
+POST /api/orders/{orderId}/cancel|svc:order-service:8086|/api/orders/alice-order/cancel|direct-none|401|no token
+POST /api/orders/{orderId}/cancel|svc:order-service:8086|/api/orders/alice-order/cancel|direct-alg-none|401|unsigned token naming alice
+
+# ---------- payment (S2S only: order-service, aud=payment-service, payments:authorize) ----------
+POST /internal/payments/authorize|gw|/internal/payments/authorize|alice|404|no browser route
+POST /internal/payments/authorize|svc:payment-service:8085|/internal/payments/authorize|direct-none|401|no token
+POST /internal/payments/authorize|svc:payment-service:8085|/internal/payments/authorize|direct-garbage|401|not a JWT
+POST /internal/payments/authorize|svc:payment-service:8085|/internal/payments/authorize|direct-alg-none|401|unsigned token
+POST /internal/payments/authorize|svc:payment-service:8085|/internal/payments/authorize|direct-spoofed|401|identity headers are not identity
+POST /internal/payments/authorize|svc:payment-service:8085|/internal/payments/authorize|s2s-cart|401|token for cart-service is not for payment-service
+POST /internal/payments/authorize|svc:payment-service:8085|/internal/payments/authorize|s2s-probe|401|a non-order client is not the expected caller
+POST /internal/payments/authorize|svc:payment-service:8085|/internal/payments/authorize|s2s-payment|2xx|order-service with aud=payment-service is the one allowed caller
+POST /internal/payments/authorize|svc:payment-service:8085|/internal/payments/authorize|user-token|unit:ServiceJwtValidatorTest#rejects_user_commerce_api_token|user tokens cannot be minted outside a browser login (no direct grants)
+
+# ---------- auth-service (BFF) ----------
+GET /auth/me|gw|/auth/me|anon|401|no session
+GET /auth/me|gw|/auth/me|forged-sid|401|no session
+GET /auth/me|gw|/auth/me|alice|200|display projection only; body is checked for token material
+GET /auth/login|gw|/auth/login?return_to=/|anon|302|redirect to the IdP
+GET /auth/login|gw|/auth/login|anon|400|return_to is required, no default redirect target
+GET /auth/login|gw|/auth/login?return_to=https://evil.example/|anon|400|open-redirect guard: absolute URL refused
+GET /auth/login|gw|/auth/login?return_to=//evil.example/|anon|400|open-redirect guard: scheme-relative URL refused
+GET /auth/step-up|gw|/auth/step-up?return_to=/|anon|302|no session: sent to a fresh login, never a silent pass
+GET /auth/step-up|gw|/auth/step-up?return_to=https://evil.example/|alice|400|open-redirect guard on step-up too
+GET /auth/callback/idp|gw|/auth/callback/idp?code=forged&state=forged|anon|400|unknown OAuth state is refused, no session is created
+POST /backchannel-logout|gw|/backchannel-logout|anon|404|the IdP calls this inside the network; no browser route
+POST /backchannel-logout|svc:auth-service:8081|/backchannel-logout|direct-none|400|logout_token that is not a valid IdP-signed JWT is rejected
+POST /backchannel-logout|svc:auth-service:8081|/backchannel-logout|idp-signed|e2e:tests/security/verify-backchannel-logout-live.sh|a real IdP-signed logout_token ends the session (SEC-BACKCHANNEL-LOGOUT)
+POST /auth/logout|gw|/auth/logout|alice-no-csrf|403|unsafe method without the CSRF header
+POST /auth/logout|gw|/auth/logout|alice|e2e:frontend/tests/e2e/auth.spec.ts|allowed path ends the session; proven by the logout flow
+GET /auth/logout/continue|gw|/auth/logout/continue|anon|302|no pending logout: sent home, nothing to continue
+POST /internal/resolve|gw|/internal/resolve|alice|404|the token-resolve API has no browser route
+POST /internal/resolve|svc:auth-service:8081|/internal/resolve|direct-none|401|only the gateway's client-credentials token may resolve sessions
+POST /internal/resolve|svc:auth-service:8081|/internal/resolve|direct-garbage|401|not a JWT
+POST /internal/resolve|svc:auth-service:8081|/internal/resolve|s2s-cart|401|order-service is not the gateway client
+
+# ---------- JWT claim checks that need an IdP-signed bad token (cannot mint one locally) ----------
+ANY /api/**|svc:*|-|signed-expired|unit:CommerceJwtValidatorTest#rejects_token_expired_beyond_clock_skew|cannot get the IdP to sign an expired token on demand
+ANY /api/**|svc:*|-|signed-wrong-iss|unit:CommerceJwtValidatorTest#rejects_wrong_issuer|cannot get the IdP to sign another issuer
+ANY /api/**|svc:*|-|signed-wrong-aud|e2e:frontend/tests/e2e/cart-live.spec.ts|SEC-NON-COMMERCE-AUD drives a real wrong-audience token live
+ANY /api/**|svc:*|-|signed-wrong-typ|unit:CommerceJwtValidatorTest#rejects_unexpected_typ|IdP only signs JWT/at+JWT
+ANY /api/**|svc:*|-|signed-blank-sub|unit:CommerceJwtValidatorTest#rejects_user_token_with_a_blank_subject|the realm always sets sub
+ANY /api/**|svc:*|-|signed-other-client|unit:CommerceJwtValidatorTest#pinned_validator_rejects_a_token_that_names_no_client|no other realm client may mint commerce-api user tokens
+ANY /api/**|svc:*|-|hs256-confusion|unit:CommerceJwtValidatorTest#rejects_hs256_token_keyed_with_the_rsa_public_key|forging needs the exact JWK bytes; unit test covers it

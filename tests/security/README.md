@@ -27,6 +27,12 @@ sh tests/security/verify-catalog-security-live.sh
 sh tests/security/verify-order-payment-security-live.sh
 ```
 
+`access-matrix.tsv` is the whole-surface view: every endpoint against every caller, with the
+expected status taken from the policy. `verify-access-matrix-live.sh` runs it live
+(`SEC-ACCESS-MATRIX`), and `scripts/verify-access-matrix-coverage.sh` (run by `verify-all.sh`)
+fails if any controller mapping or APISIX route has no row. See
+[docs/security-verification.md](../../docs/security-verification.md#the-access-matrix).
+
 The case catalogs (`*-cases.tsv`) are checked for shape and unique ids by `scripts/verify-all.sh`
 (`HARNESS-SEC-CATALOG`). The cart live runner starts or reuses the local stack, enables the
 cart-service `test-fixture` profile only for harness endpoints, and restores the default local

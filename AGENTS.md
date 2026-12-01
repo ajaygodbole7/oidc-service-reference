@@ -7,8 +7,8 @@ persistence, a real frontend stack, real domain services, and coarse RBAC plus
 intrinsic-ownership resource authorization.
 - A developer building catalog/cart/checkout features never handles tokens or
 re-solves security; the copied BFF front-door and three-gate ladder carry it invisibly.
-- The build spec is **`PLAN.md` — read it first.** Nothing is built yet; `PLAN.md` is the
-contract, this file is how to work.
+- The build spec is **`PLAN.md` — read it first.** `PLAN.md` is the contract, this file is how
+to work.
 - Sibling repo to **`../oidc-reference`**, which proves the browser-token boundary through
 login. This repo builds on that: **copy/adapt its BFF front-door** (auth-service, gateway,
 frontend shell, test harness), then add domain services + resource authorization.

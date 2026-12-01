@@ -22,6 +22,30 @@ Every session must leave these sections populated:
 
 ## Current slice
 
+Access matrix — ACCEPTED 2026-11-30 (local commit, not pushed). The 14 sample `SEC-*` checks proved
+one example per attack; `SEC-ACCESS-MATRIX` now proves every reachable surface against every caller.
+- `tests/security/access-matrix.tsv`: 132 cells (surface x caller), expected status written from the
+  policy, not the code. 118 run live; 14 point at the unit/e2e test that covers them (allowed paths
+  that would mutate seed data, and JWT claim checks that need an IdP-signed bad token).
+- Runner `frontend/tests/e2e/access-matrix-live.spec.ts` (wrapper `tests/security/verify-access-matrix-live.sh`,
+  wired into verify-live-all): real logins for alice/admin/merchant through the gateway, plus
+  gateway-bypass calls via `docker compose exec order-service` (no/garbage/alg=none token, spoofed
+  identity headers, right/wrong/probe client-credentials). Every body is checked for token material;
+  a failed S2S mint fails the cell instead of silently becoming a no-token call.
+- `HARNESS-ACCESS-MATRIX-COVERAGE` (`scripts/verify-access-matrix-coverage.sh`, in verify-all) fails
+  when a controller mapping or APISIX route has no row. Red-proved by deleting rows.
+- First live run: 10 mismatches, all wrong expectations, no security holes: forged sid on unsafe
+  methods is 403 (CSRF, HMAC-bound to the real sid, runs before resolve); `/auth/login` and
+  `/auth/step-up` need `return_to` (replaced with open-redirect cells: absolute and `//` URLs refused
+  with 400); forged OAuth callback is 400; back-channel logout lives at `/backchannel-logout`
+  (in-network only, no browser route).
+Verified, watched: `verify-all.sh` EXIT 0; `verify-live-all.sh` EXIT 0 with
+`SEC-ACCESS-MATRIX cells=132 live-pass=118 covered-elsewhere=14 fail=0`. An earlier full run hit
+the known SEC-NON-COMMERCE-AUD flake; another failed only because the shell lacked
+`TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` (environment, not code).
+
+Previous close-out (historical):
+
 Session close-out 2026-11-29 — OIDC security review complete and PUSHED (origin/master = `db46a4a`).
 The independent cold read's OIDC/OAuth findings are all fixed (Batches A–C + back-channel logout
 check) or shown not to reproduce (audit IP: already mitigated by an APISIX default, now pinned).
@@ -469,6 +493,9 @@ bearer token, anonymous writes deny, authenticated non-merchant writes deny, and
 writes succeed only through `catalog:write` plus SpiceDB `store:main#manage`.
 
 ## Exact next action
+
+2026-11-30: access matrix accepted and committed locally; push only when the human asks. Nothing
+else in flight; the 2026-11-29 options below still stand.
 
 2026-11-29 close-out: nothing is in flight. If work resumes, pick ONE of (human to choose):
 1. Harden `frontend/tests/e2e/cart-live.spec.ts` SEC-NON-COMMERCE-AUD to wait for the SPA to settle
@@ -2193,3 +2220,8 @@ Append-only, timestamped chronology (newest at the bottom); captures non-commit 
   read, checked against code) and fixed the doc drift it found (catalog case catalog, README cookie +
   gate-2 lines). Pushed `7d3cd7b` and `db46a4a`; switched `origin` to SSH. Session closed with the
   stack down and nothing in flight.
+- 2026-11-30 16:25 — Claude — added the access matrix (`SEC-ACCESS-MATRIX`, 132 cells: 118 live,
+  14 covered by named unit/e2e tests) and `HARNESS-ACCESS-MATRIX-COVERAGE` in verify-all. First run's
+  10 mismatches were wrong expectations, corrected from the docs; no code changes to services or
+  gateway. Also removed the stale "Nothing is built yet" phrase from AGENTS.md (human approved via
+  /doctor). verify-all EXIT 0, verify-live-all EXIT 0, watched. Committed locally; stack torn down.

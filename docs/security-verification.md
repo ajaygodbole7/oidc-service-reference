@@ -7,10 +7,10 @@ stable id and bounded output; no tokens or secrets are printed. This document is
 
 | Command | Scope | Stack |
 | --- | --- | --- |
-| `scripts/verify-all.sh` | Static: version pins, per-service unit and contract tests, architecture boundaries, draft security cases, and (when a stack is running) service health and the per-service Postgres databases. | none |
+| `scripts/verify-all.sh` | Static: version pins, per-service unit and contract tests, architecture boundaries, security case catalogs, access-matrix coverage, and (when a stack is running) service health and the per-service Postgres databases. | none |
 | `scripts/verify-architecture.sh` | Layering invariants by source inspection (also run inside `verify-all`). | none |
 | `scripts/verify-frontend.sh` | Frontend lint, type-check, unit tests, build, and Playwright end-to-end. | live (e2e) |
-| `scripts/verify-live-all.sh` | The live `SEC-*` cases for the browser token boundary, gateway audit IP, cart, catalog, and order/payment, in one stack bring-up. | live |
+| `scripts/verify-live-all.sh` | The live `SEC-*` cases for the browser token boundary, gateway audit IP, cart, catalog, order/payment, and the full access matrix, in one stack bring-up. | live |
 
 A complete pass runs all three layers: `verify-all.sh` (static gates), `verify-frontend.sh`
 (frontend checks and browser e2e), and `verify-live-all.sh` (live backend security). The live
@@ -51,6 +51,39 @@ What the backend live suite proves, by area:
 - **Payment isolation:** `SEC-PAYMENT-NO-BROWSER-ROUTE`, `SEC-PAYMENT-WRONG-CLIENT`,
   `SEC-PAYMENT-REJECTS-USER-TOKEN`.
 - **Checkout idempotency:** `SEC-CHECKOUT-IDEMPOTENT-REPLAY`, `SEC-CHECKOUT-IDEMPOTENCY-COLLISION`.
+- **Whole surface:** `SEC-ACCESS-MATRIX` (below).
+
+## The access matrix
+
+The cases above prove one example of each attack. `SEC-ACCESS-MATRIX` proves the whole surface:
+`tests/security/access-matrix.tsv` lists every reachable endpoint against every caller, with the
+expected status written from the policy (`AGENTS.md`, `docs/authorization-model.md`), not from
+what the code returns today.
+
+- **Surfaces:** every APISIX route, every controller mapping in the four services and auth-service,
+  including the internal S2S endpoints and `/internal/resolve`.
+- **Callers through the gateway:** anonymous, a forged session id, a browser `Authorization`
+  header with and without a session, alice (owner), admin and merchant (non-owners), merchant for
+  `catalog:write`, and missing or wrong CSRF.
+- **Callers that skip the gateway** (straight to the service on the internal network): no token,
+  a garbage token, an unsigned `alg=none` token with otherwise-valid claims, spoofed identity
+  headers, and client-credentials tokens from the right client, the wrong audience, and a non-order
+  client.
+- **Open-redirect guard:** `/auth/login` and `/auth/step-up` refuse absolute and scheme-relative
+  `return_to` values.
+
+Each live cell must match its status and carry no token material. A cell that can't be driven
+live points at the unit test or e2e spec that covers it (`unit:` or `e2e:`), and the runner fails
+if that pointer doesn't exist. These are the allowed paths that would change seed data
+(checkout, cancel, merchant edit), and JWT claim checks that need an IdP-signed bad token
+(expired, wrong issuer, wrong `typ`, blank `sub`, other client, HS256 key confusion), which the
+local IdP will not mint on demand.
+
+`HARNESS-ACCESS-MATRIX-COVERAGE` (`scripts/verify-access-matrix-coverage.sh`, run by
+`verify-all.sh`) fails the static gate when a controller mapping or APISIX route has no row, so a
+new endpoint cannot ship without a decided answer for who may call it.
+
+Run it against a running stack and Vite: `sh tests/security/verify-access-matrix-live.sh`.
 
 ## Architecture checks
 

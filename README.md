@@ -136,7 +136,7 @@ headroom.
 | --- | --- |
 | `sh scripts/verify-all.sh` | Static verifier: version pins, unit/contract tests, architecture gates, security harness catalogs. |
 | `sh scripts/verify-frontend.sh` | Frontend lint, type-check, Vitest, production build, browser token-boundary E2E. |
-| `sh scripts/verify-live-all.sh` | Full live security acceptance against Compose: browser token boundary, cart, catalog, order/payment, checkout idempotency. |
+| `sh scripts/verify-live-all.sh` | Full live security acceptance against Compose: browser token boundary, cart, catalog, order/payment, checkout idempotency, and the access matrix (every endpoint against every caller). |
 | `E2E_FULL_STACK=1 pnpm exec playwright test tests/e2e --workers=1` | Full browser workflow suite against an already-running stack and Vite server. |
 
 `verify-live-all.sh` is intentionally heavy. It builds/boots the stack once and then runs every live
