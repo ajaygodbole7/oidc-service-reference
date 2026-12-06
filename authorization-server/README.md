@@ -1,6 +1,8 @@
 # Authorization Server
 
-Local Keycloak authorization server for the OIDC reference project.
+Local Keycloak authorization server for oidc-service-reference. It stands in for
+any OIDC provider (Okta, Entra, Auth0, Cognito); the services branch on standard
+claims, never on Keycloak.
 
 This directory owns Keycloak startup, realm import, clients, users, roles,
 scopes, audience mappers, local secrets, and authorization-server smoke
@@ -32,11 +34,19 @@ tests/smoke.sh
   harnesses)
 - API Gateway client (confidential, Client Credentials only):
   `commerce-api-gateway` — authenticates to `/internal/resolve`.
-- Service client (confidential): `order-service`
+- Service client (confidential, Client Credentials only): `order-service`.
+  It gets `aud=cart-service` (scope `carts:read`/`carts:write`) for the cart
+  calls and `aud=payment-service` (scope `payments:authorize`) for payment.
+- Probe client (confidential, Client Credentials only): `payment-probe`. A
+  wrong caller that the payment security cases use; payment must refuse it.
 - API audience: `commerce-api` via the `api.audience` client scope
   protocol mapper.
-- Required users: `alice` (`user`) and `admin` (`user`, `admin`).
-- Required realm roles: `user`, `admin`, `auditor`.
+- Users: `alice` (`user`), `admin` (`user`, `admin`), and `merchant` (`user`,
+  member of `/merchants`).
+- Groups: `/merchants` confers the `catalog:write` role; `/support` confers
+  `support`.
+- Realm roles: `user`, `admin`, `auditor`, `catalog:write`, `support`. Services
+  read roles from `realm_access.roles`, a configurable claim path.
 
 ## Secrets
 
@@ -46,10 +56,11 @@ marker `CHANGE_BEFORE_DEPLOY`:
 - `LOCAL_DEV_AUTH_CLIENT_SECRET__CHANGE_BEFORE_DEPLOY`
 - `LOCAL_DEV_GATEWAY_CLIENT_SECRET__CHANGE_BEFORE_DEPLOY`
 - `LOCAL_DEV_SERVICE_CLIENT_SECRET__CHANGE_BEFORE_DEPLOY`
+- `LOCAL_DEV_PAYMENT_PROBE_SECRET__CHANGE_BEFORE_DEPLOY`
 
-These are local-only bootstrap values. `SecretSentinelValidator` in the
-Auth Service refuses to boot whenever any of these sentinels survive into a
-`prod` or `production` Spring profile.
+These are local-only bootstrap values. Each service's sentinel guard refuses
+to boot when a sentinel survives into any profile other than `local`, `dev`,
+or `test`, including when no profile is set.
 
 Rotate before any non-local use. Supply real values via env vars, and never
 commit replacements.

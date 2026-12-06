@@ -7,9 +7,9 @@ stable id and bounded output; no tokens or secrets are printed. This document is
 
 | Command | Scope | Stack |
 | --- | --- | --- |
-| `scripts/verify-all.sh` | Static: version pins, per-service unit and contract tests, architecture boundaries, security case catalogs, access-matrix coverage, and (when a stack is running) service health and the per-service Postgres databases. | none |
+| `scripts/verify-all.sh` | Static: version pins, per-service unit and contract tests, architecture boundaries, frontend lint, type-check and unit tests, security case catalogs, access-matrix coverage, doc drift, and (when a stack is running) service health and the per-service Postgres databases. | none |
 | `scripts/verify-architecture.sh` | Layering invariants by source inspection (also run inside `verify-all`). | none |
-| `scripts/verify-frontend.sh` | Frontend lint, type-check, unit tests, build, and Playwright end-to-end. | live (e2e) |
+| `scripts/verify-frontend.sh` | Frontend lint, type-check, unit tests, build, and Playwright end-to-end. `verify-all` runs the first three with `static`. | live (e2e) |
 | `scripts/verify-live-all.sh` | The live `SEC-*` cases for the browser token boundary, gateway audit IP, cart, catalog, order/payment, and the full access matrix, in one stack bring-up. | live |
 
 A complete pass runs all three layers: `verify-all.sh` (static gates), `verify-frontend.sh`
@@ -57,7 +57,7 @@ What the backend live suite proves, by area:
 
 The cases above prove one example of each attack. `SEC-ACCESS-MATRIX` proves the whole surface:
 `tests/security/access-matrix.tsv` lists every reachable endpoint against every caller, with the
-expected status written from the policy (`AGENTS.md`, `docs/authorization-model.md`), not from
+expected status written from the policy in `docs/authorization-model.md`, not from
 what the code returns today.
 
 - **Surfaces:** every APISIX route, every controller mapping in the four services and auth-service,
@@ -92,8 +92,16 @@ regression fails the build without a running stack:
 
 - `ARCH-DOMAIN-PURE-*`, `ARCH-WEB-NO-PERSISTENCE-*`, `ARCH-GATES-AT-SERVICE-*` per service.
 - `ARCH-GATE-SCOPE-PRESENT-*`: cart, catalog, and order must invoke the scope gate. Catalog writes
-  are gated by scope alone; cart and order add an in-service owner-identity check for intrinsic
-  ownership.
+  need the `catalog:write` role alone; cart and order add an in-service owner-identity check for
+  intrinsic ownership.
+- `ARCH-NO-OWNER-SHORTCUT`: `owner_sub` appears only in the column mapping and the two
+  identity-scoped self-lookups (the caller's cart, the caller's order history). A query that filters
+  a targeted resource by owner fails the build; the owner check belongs in the application service.
+- `ARCH-NO-JWT-PARSING-IN-SERVICES` and `ARCH-NO-RS-STARTER`: domain services validate tokens only
+  through `commerce-security-common`, never by parsing a JWT or through Spring Resource Server
+  defaults.
+- `ARCH-PROVIDER-AGNOSTIC`: Java code names no IdP brand or provider claim layout; provider
+  specifics live in configuration.
 - `ARCH-STARTER-GENERIC`: the shared `commerce-web-starter` module imports no service package, so it
   stays reusable across all services.
 - `ARCH-FE-*`: the SPA token boundary (no token names, no `Authorization` header, no direct IdP
@@ -103,9 +111,14 @@ These run as source greps because the build JDK outpaces ArchUnit's bytecode par
 gate is version-proof and dependency-free. The frontend's `architecture.test.ts` (under
 `verify-frontend.sh`) covers the same SPA boundary with more depth.
 
+`verify-contract-drift.sh` also checks the resolve timeout budget (`SECURITY.md` S-5): Auth
+Service's IdP connect + read timeouts must sum below the gateway's resolve read timeout.
+`verify-doc-drift.sh` (`HARNESS-DOC-DRIFT`) fails when a doc names a repo path or `SEC-*` id that
+does not exist.
+
 ## Evidence discipline
 
 Harness output is stable check ids, status codes, and pass/fail only. No token, cookie, or
-secret value is printed, including in the trace-evidence case, which exposes gate decisions and a
-token fingerprint but never token material. Failures name the specific check and a remediation,
+secret value is printed. Where a gate decision is shown, it carries a token fingerprint, never
+token material. Failures name the specific check and a remediation,
 so a red gate points at the fix.

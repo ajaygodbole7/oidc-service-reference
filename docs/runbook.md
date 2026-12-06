@@ -37,7 +37,7 @@ What it does:
 - does not install global tools
 
 If Node is not exactly the pinned version, pnpm may warn. The repo pins Node 26.3.0 and pnpm 11.7.0
-for reproducibility; local Node 24 can run many checks but is not the reference version.
+for reproducibility.
 
 ## Start the stack
 
@@ -57,7 +57,7 @@ Seeded users:
 | User | Password | Notes |
 | --- | --- | --- |
 | `alice` | `alice` | customer |
-| `bob` | `bob` | customer |
+| `admin` | `admin` | realm `admin` role; still a customer, not a merchant |
 | `merchant` | `merchant` | member of `/merchants`, receives `catalog:write` |
 
 Stop the stack:
@@ -269,6 +269,6 @@ Before ending a work session:
 1. Run the smallest relevant verifier, and the live verifier when the change crosses service or
    browser boundaries.
 2. Run `git diff --check`.
-3. Update `PROGRESS.md` with changed files, verifier status, blockers, and exact next action.
+3. Put what changed and which verifier passed in the commit message.
 4. Stop the stack with `sh scripts/down.sh` when no one is actively using it.
 5. Commit accepted slices locally. Push only when the human asks.

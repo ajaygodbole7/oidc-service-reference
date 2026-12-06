@@ -19,7 +19,8 @@ verification harnesses that prove the boundaries still hold.
 
 **How it was built:** I set the design and the security rules; AI coding agents (Claude Code and
 Codex) wrote most of the code in a test-first loop, and nothing counted as done until the live
-security checks passed. `AGENTS.md`, `PLAN.md`, and `PROGRESS.md` are that loop's working files.
+security checks passed. The loop's plan and progress log live in git history; today the gates
+under `scripts/` and `tests/security/` are the source of truth.
 The [plain-English explainer](docs/idea-in-plain-english.md) was drafted by an independent agent
 review of the code and checked against it.
 
@@ -54,6 +55,7 @@ flowchart LR
   Gateway --> Order["Order Service<br/>JWT + scope + owner_sub<br/>checkout orchestration"]
   Order -->|"client_credentials<br/>aud=cart-service"| Cart
   Order -->|"client_credentials<br/>aud=payment-service"| Payment["Payment Service<br/>S2S only"]
+  Cart -->|"price lookup<br/>anonymous read"| Catalog
   Cart --> Postgres["Postgres<br/>per-service DBs"]
   Catalog --> Postgres
   Order --> Postgres
@@ -176,8 +178,8 @@ Important boundaries:
 | --- | --- |
 | `auth-service/` | BFF confidential OIDC client and server-side sessions. |
 | `api-gateway/` | APISIX config and Lua session/CSRF plugin. |
-| `frontend/` | React, TanStack Router/Query, Zustand, Zod, shadcn/ui, Tailwind. |
-| `commerce-security-common/` | Focused JWT validation, principals, scope authorization. |
+| `frontend/` | React, TanStack Router/Query, shadcn/ui (Radix), Tailwind. |
+| `commerce-security-common/` | User and service JWT validation, principals, scope/role authorization, the secret sentinel. |
 | `commerce-web-starter/` | Shared RFC 9457 errors, trace ids, TSIDs, keyset pagination. |
 | `cart-service/` | Cart domain, owner isolation, internal S2S cart snapshot/clear endpoints. |
 | `catalog-service/` | Anonymous catalog read and merchant catalog management. |

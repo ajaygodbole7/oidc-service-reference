@@ -91,6 +91,7 @@ check_absent_in HARNESS-NO-NPM-RANGES '"[~^*]' \
   frontend/package.json
 
 sh scripts/verify-architecture.sh
+sh scripts/verify-frontend.sh static
 sh scripts/verify-secret-scan.sh
 sh scripts/verify-api-gateway.sh
 sh scripts/verify-auth-service.sh
@@ -111,6 +112,7 @@ duplicate_ids=$(printf '%s\n' "$catalog_rows" | cut -d'|' -f1 | sort | uniq -d)
 [ -z "$duplicate_ids" ] || fail_check HARNESS-SEC-CATALOG "duplicate SEC ids in the case catalogs: $duplicate_ids"
 pass HARNESS-SEC-CATALOG "security case catalogs are well-formed with unique ids"
 sh scripts/verify-access-matrix-coverage.sh
+sh scripts/verify-doc-drift.sh
 
 if command -v docker >/dev/null 2>&1; then
   if docker compose ps >/tmp/oidc-service-reference-compose-ps.out 2>/dev/null; then

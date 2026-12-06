@@ -35,10 +35,13 @@ CartResponse addItem(
     @RequestAttribute("commercePrincipal") CommercePrincipal principal,
     @Valid @RequestBody CartRequest.AddItem request) {
   AddItemCommand command = new AddItemCommand(
-      new ProductId(request.productId()), request.quantityValue(), request.unitPriceValue());
+      new ProductId(request.productId()), request.quantityValue());
   return CartResponse.from(service.addItem(principal, command));
 }
 ```
+
+The request carries only a product id and a quantity. The client never sends a price: the
+application service looks it up in the catalog, so a caller cannot choose what it pays.
 
 No business logic, no persistence, no authorizers. The architecture gate fails the build if a
 controller imports `..persistence` or `ScopeAuthorizer`.
@@ -50,6 +53,8 @@ The use case lives in the application service. `CartApplicationService.addItem`:
 ```java
 public CartResult addItem(CommercePrincipal principal, AddItemCommand command) {
   scopeAuthorizer.requireScope(principal, CART_WRITE);                       // gate 3
+  Money unitPrice = productCatalog.priceOf(command.productId())             // price from the catalog,
+      .orElseThrow(...);                                                     // never from the client
   Cart cart = repository.findByOwnerSub(principal.subject()).orElse(null);
   if (cart == null) {
     // first add: server-generated id, owner_sub = principal.subject(), persist
@@ -63,9 +68,10 @@ public CartResult addItem(CommercePrincipal principal, AddItemCommand command) {
 
 Cart ownership is intrinsic, so after the scope gate the service applies an owner-identity check
 (`cart.owner_sub == principal.subject()`): a cart carries a server-set `owner_sub`, and a
-non-owner is reported as 404. Catalog writes need only the scope gate - the `catalog:write`
-capability conferred by the merchant group is the whole check - so `CatalogApplicationService`
-runs `scopeAuthorizer.requireScope(principal, CATALOG_WRITE)` and no per-resource check. Either
+non-owner is reported as 404. Catalog writes need only gate 3 - the `catalog:write` role
+conferred by the merchant group is the whole check - so `CatalogApplicationService` runs
+`scopeAuthorizer.requireRole(principal, CATALOG_WRITE)` and no per-resource check. It is a role,
+not a scope, because a client can ask for any scope. Either
 way the order is deliberate: the cheap scope check first, and authorization before any state
 change. Checkout adds the server-to-server payment call between authorization and persistence.
 

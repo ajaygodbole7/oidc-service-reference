@@ -5,21 +5,20 @@ what the platform does on every request.
 
 ## What a frontend developer writes
 
-A call to the backend, through the `auth.ts` helper:
+A call to the backend, through the `callApi` helper in `frontend/src/auth.ts`:
 
 ```ts
-await fetch("/api/cart/items", {
+const response = await callApi("/api/cart/items", {
   method: "POST",
-  credentials: "include",
-  headers: { "X-XSRF-TOKEN": csrf, "Content-Type": "application/json" },
-  body: JSON.stringify(item),
+  body: { productId, quantity },
 });
 ```
 
-That is the whole contract. `credentials: "include"` sends the session cookie; the CSRF header
-is echoed from the `XSRF-TOKEN` cookie on unsafe methods. The SPA never sees a token, never sets
-`Authorization`, and never talks to the IdP. A `401` means the session is gone, and the app
-redirects to `/auth/login`.
+That is the whole contract. `callApi` sends the request with `credentials: "include"`, so the
+session cookie goes along, and on unsafe methods it copies the `XSRF-TOKEN` cookie into the
+`X-XSRF-TOKEN` header. The SPA never sees a token, never sets `Authorization`, and never talks to
+the IdP. A `401` means the session is gone (the app goes to `/auth/login`) or needs a fresh login
+for a sensitive action (the app goes to `/auth/step-up`).
 
 ## What a backend developer writes
 
@@ -45,18 +44,18 @@ repository.save(cart);
 The developer writes gate 3 explicitly, because the right scope is a business decision, and adds
 the owner-identity check for cart and order. Cart ownership is intrinsic, so the owner check is
 `cart.owner_sub == principal.subject()`, reported as 404 for a non-owner. Catalog writes need only
-the scope gate, so `CatalogApplicationService` calls
-`scopeAuthorizer.requireScope(principal, CATALOG_WRITE)` and no per-resource check - the
-`catalog:write` capability conferred by the merchant group is the whole gate. Either way the
+gate 3, so `CatalogApplicationService` calls
+`scopeAuthorizer.requireRole(principal, CATALOG_WRITE)` and no per-resource check - the
+`catalog:write` role conferred by the merchant group is the whole gate. Either way the
 developer does not write JWT validation, session handling, or CSRF.
 
 ## What the platform does automatically
 
 | Step | Where | Automatic behavior |
 | --- | --- | --- |
-| Session to token | APISIX `bff-session` | Resolve the `__Host` cookie via `/internal/resolve`, inject the access token, strip client identity and `Authorization` headers, validate CSRF. |
+| Session to token | APISIX `bff-session` | Validate CSRF on unsafe methods, resolve the session cookie via Auth Service `/internal/resolve`, inject the access token, strip client identity and `Authorization` headers. |
 | Gate 2 (JWT) | `CommercePrincipalFilter` | Validate signature, `iss`, `exp`, `aud=commerce-api`; expose only the mapped `CommercePrincipal` (subject, scopes/roles from the configured claim path) to controllers. |
-| Trace | Security trace | Record the gate decisions under a bounded `X-Trace-Id`, with no token material. |
+| Trace id | `TraceIdFilter` | Tag each request, log line, and problem body with a bounded `X-Trace-Id`. A denied gate logs its `DecisionTrace` at WARN, with no token material. |
 | Error shape | `GlobalExceptionHandler`, `ProblemDetailWriter` | Map every failure to an RFC 9457 `application/problem+json` body (`type`, `title`, `status`, `detail`, `errorCode`, `traceId`), scrubbing security internals before they reach the client. |
 
 A developer reaches the application-service body only after gates 1 and 2 have passed. Gate 3 is

@@ -41,7 +41,8 @@ config, and services call each other by Compose DNS name.
 
 A mesh (Istio, Linkerd, or equivalent) is where mTLS, retries, timeouts, traffic policy, and
 per-hop telemetry would normally be enforced once rather than per service. It is deferred
-because the reference has one cross-service call (order to payment) and a fixed routing table,
+because the reference has three internal calls (order to cart, order to payment, cart to catalog)
+and a fixed routing table,
 so a mesh would be infrastructure with almost nothing to manage. Mesh-injected mTLS is one
 concrete way to deliver the SPIFFE identity described above.
 
@@ -150,19 +151,19 @@ reconciliation job to add.
 
 ## Observability / SIEM
 
-Today the Security Trace records per-request gate evidence (browser token absent, resolved
-session, injected-token fingerprint, scope decision, owner decision when relevant, no raw token) into Valkey
-under a short TTL, keyed by `X-Trace-Id`. Read access is harness and internal only, under local
-and test profiles, and it is verifier evidence rather than a telemetry pipeline. `SecurityAudit`
-records gate decisions in the same spirit.
+Today each request carries a bounded `X-Trace-Id`. Each gate decision builds a `DecisionTrace`
+(scope decision, owner decision when relevant, a token fingerprint, never a raw token). Denials log
+it at WARN; allowed decisions are read only by the tests. `SecurityAudit` in auth-service logs
+session and login events with hashed subjects and session ids. All of this is local logging and
+verifier evidence, not a telemetry pipeline.
 
 A production deployment ships these signals to real telemetry: structured logs, metrics, and
 traces to a backend (OpenTelemetry collector, then a metrics and tracing store), and the security
-audit events to a SIEM for retention, correlation, and alerting. It is deferred because the short
-TTL trace store is enough to prove each gate fired in the verification harness, and a telemetry
-stack is operational weight the reference does not need to make its point.
+audit events to a SIEM for retention, correlation, and alerting. It is deferred because the tests
+and the live harness already prove each gate fired, and a telemetry stack is operational weight
+the reference does not need to make its point.
 
-Where it plugs in: the Security Trace and `SecurityAudit` are the emission points. The trace shape
+Where it plugs in: `DecisionTrace` and `SecurityAudit` are the emission points. The trace shape
 already excludes raw tokens, so it can be exported as-is; the audit stream, extended with
 `resource=`, is the SIEM feed.
 

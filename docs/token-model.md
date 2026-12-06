@@ -5,7 +5,8 @@ they reach a service.
 
 ## The browser holds one opaque cookie
 
-After login the browser has an opaque `__Host` session cookie and a CSRF cookie. The session
+After login the browser has an opaque session cookie (`__Host-sid` over HTTPS, a plain `sid` on
+local HTTP) and a CSRF cookie. The session
 cookie carries no claims and no token material; it is an id into a server-side session in Valkey.
 Access and refresh tokens are stored in that session, keyed by the session id, and are never
 sent to the browser.
@@ -19,20 +20,24 @@ For `/api/**`, the gateway resolves the session and injects the user's access to
 The token is issued by Keycloak (the `commerce-auth` client) and carries:
 
 - `aud=commerce-api`: gate 2 rejects any other audience.
-- scopes such as `cart:read`, `cart:write`, `catalog:write`, `orders:read`, `orders:write`:
-  gate 3 checks these.
+- scopes such as `cart:read`, `cart:write`, `orders:read`, `orders:write`, and roles such as
+  `catalog:write` (from the `/merchants` group, under `realm_access.roles`): gate 3 checks these.
+  A capability that grants writes is a role, not a scope, because a client can ask for any scope.
 
 This is the phantom-token pattern: an opaque session at the edge, a real JWT inside, injected by
 the gateway after the browser is out of the path.
 
-## Service tokens (order to payment)
+## Service tokens (order to cart and payment)
 
-Checkout requires a server-to-server call. Order Service requests a client-credentials token
-from Keycloak as `client_id=order-service` and calls Payment Service with it. The token carries:
+Checkout makes two server-to-server calls. Order Service requests client-credentials tokens from
+Keycloak as `client_id=order-service`, one per callee:
 
-- `aud=payment-service`: Payment rejects any token not minted for it.
-- `azp`/`client_id=order-service`: Payment can attribute the call to Order Service.
-- scope `payments:authorize`.
+- For Cart: `aud=cart-service` with scope `carts:read` to read the caller's cart, and
+  `carts:write` to clear it after the order is placed.
+- For Payment: `aud=payment-service` with scope `payments:authorize`.
+
+Each callee rejects a token minted for another audience, and checks that `azp` is
+`order-service`, so it can attribute the call to Order Service.
 
 Payment Service validates the audience and rejects a user (`commerce-api`) token outright
 (`SEC-PAYMENT-WRONG-CLIENT`, `SEC-PAYMENT-REJECTS-USER-TOKEN`). Payment has no browser route

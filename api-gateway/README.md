@@ -3,7 +3,9 @@
 APISIX in standalone mode plus the custom `bff-session` Lua plugin.
 The gateway is the single browser-facing ingress in the full Compose
 stack. It forwards `/auth/*` to the Auth Service and routes the allowlisted
-domain `/api/**` business routes, each attaching `bff-session`. The gateway
+domain `/api/**` business routes. Every route attaches `bff-session` except
+anonymous catalog reads, which instead drop the cookie and any
+`Authorization` or identity headers. The gateway
 is gate 1 of the three-gate ladder (session resolution, bearer injection,
 header stripping, CSRF) — it does not make business authorization decisions.
 
@@ -13,13 +15,12 @@ header stripping, CSRF) — it does not make business authorization decisions.
   admin API disabled, `extra_lua_path` for the custom plugin, shared
   dicts for the Client-Credentials token cache and worker-local lock).
 - `apisix.yaml.template` — declarative routes + upstreams, rendered to the
-  gitignored `apisix.yaml.local` by `scripts/render-apisix-config.sh`. The
-  scaffold starts with `/auth/*`; later `/api/**` routes attach `bff-session`.
+  gitignored `apisix.yaml.local` by `scripts/render-apisix-config.sh`.
 - `plugins/bff-session.lua` — the plugin. Implements steps 1–7 of the
   pipeline in the `access` phase; `Cache-Control: no-store` is enforced
   in `header_filter`.
-- `tests/` — black-box integration tests.
-- `*.example` files — frozen templates kept for new contributors.
+- `tests/` — Lua unit and parity tests for the plugin (see `tests/README.md`).
+- `config.yaml.example` — a template of the node config.
 
 ## Run locally
 
@@ -48,4 +49,6 @@ Both are env-supplied in production and gitignored locally.
 
 To add a route, copy one of the `/api/*` blocks in `apisix.yaml.template`
 and adjust `uri` + `methods`. Off-allowlist `/api/*` paths return `404`
-before the plugin runs. The set of declared routes is the allowlist.
+before the plugin runs. The set of declared routes is the allowlist. Then add
+rows for the new route to `tests/security/access-matrix.tsv`;
+`scripts/verify-access-matrix-coverage.sh` fails until you do.

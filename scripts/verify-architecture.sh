@@ -113,6 +113,51 @@ assert_no_import "$starter_base" \
   "ARCH-STARTER-GENERIC" "commerce-web-starter must not import any service package; it stays a generic shared web module"
 pass "ARCH-STARTER-GENERIC" "commerce-web-starter imports no service package (generic shared web module)"
 
+# Java source lines that are code, not comments: drops //, /* and * lines and trailing // text.
+code_lines() { # <pattern> <pathspec...>
+  pattern="$1"; shift
+  git grep -n -E "$pattern" -- "$@" 2>/dev/null \
+    | grep -v -E '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' \
+    | sed -E 's#[[:space:]]//.*$##' \
+    | grep -E "$pattern" || true
+}
+
+# No owner-predicate shortcut. A targeted cart or order is authorized by the application service's
+# owner check (non-owner 404), never by a query that filters on owner_sub. The only owner-keyed
+# lookups allowed are identity-scoped retrieval with the subject from the validated token: the
+# caller's own cart (findByOwnerSub) and own order history (findPageByOwnerSub).
+owner_hits="$(code_lines 'owner_sub|[A-Za-z]OwnerSub|OwnerSub[A-Z]' '*/src/main/java/**' \
+  | grep -v -E 'findByOwnerSub\(|findPageByOwnerSub\(|WHERE owner_sub = :ownerSub$|@Column\("owner_sub"\)' || true)"
+[ -z "$owner_hits" ] || { printf '%s\n' "$owner_hits" >&2; fail_check "ARCH-NO-OWNER-SHORTCUT" \
+  "owner_sub may decide access only in the application service's owner check; add a self-list to the allowlist only if the subject comes from the validated token"; }
+pass "ARCH-NO-OWNER-SHORTCUT" "owner_sub appears only in the column mapping and the two identity-scoped self-lookups"
+
+# Gate 2 lives in commerce-security-common. Domain services hand the raw bearer to its validator;
+# they never parse or decode a JWT themselves.
+jwt_hits="$(code_lines 'com\.nimbusds|io\.jsonwebtoken|SignedJWT|JWTParser|JWSObject|getUrlDecoder' \
+  'cart-service/src/main/java' 'catalog-service/src/main/java' 'order-service/src/main/java' 'payment-service/src/main/java')"
+[ -z "$jwt_hits" ] || { printf '%s\n' "$jwt_hits" >&2; fail_check "ARCH-NO-JWT-PARSING-IN-SERVICES" \
+  "domain services must validate tokens through commerce-security-common, not parse JWTs themselves"; }
+pass "ARCH-NO-JWT-PARSING-IN-SERVICES" "no JWT parsing in cart, catalog, order, or payment"
+
+# Token validation is explicit code (azp, typ, aud shapes), not Spring Resource Server defaults.
+# Only auth-service (the BFF's own internal endpoints) may use the starter.
+rs_hits="$(git grep -l 'spring-boot-starter-oauth2-resource-server' -- '*pom.xml' | grep -v '^auth-service/' || true)"
+[ -z "$rs_hits" ] || { printf '%s\n' "$rs_hits" >&2; fail_check "ARCH-NO-RS-STARTER" \
+  "only auth-service may depend on spring-boot-starter-oauth2-resource-server; services use commerce-security-common"; }
+pass "ARCH-NO-RS-STARTER" "Resource Server starter only in auth-service"
+
+# Provider-agnostic: code branches on standard OIDC claims, never on the IdP brand. Provider names
+# may appear in comments, config, and default URLs (the local IdP's hostname). The one code default
+# is the local Keycloak claim path, which every service overrides through configuration.
+brand_re='[Kk]eycloak|[Oo]kta|\b[Ee]ntra\b|[Aa]uth0|[Cc]ognito|[Pp]ing[Ff]ed|realm_access'
+brand_hits="$(code_lines "$brand_re" '*/src/main/java/**' \
+  | sed -E 's#https?://[^"]*##g' | grep -E "$brand_re" \
+  | grep -v -F 'DEFAULT_ROLES_CLAIM_PATH = "realm_access.roles"' || true)"
+[ -z "$brand_hits" ] || { printf '%s\n' "$brand_hits" >&2; fail_check "ARCH-PROVIDER-AGNOSTIC" \
+  "Java code must not name an IdP brand or its claim layout; put provider specifics in configuration"; }
+pass "ARCH-PROVIDER-AGNOSTIC" "no IdP brand or provider claim layout in Java code outside the configurable default"
+
 # Frontend SPA: the browser token boundary, enforced structurally on app source.
 # Complements frontend/src/architecture.test.ts (vitest, run by verify-frontend.sh): this is
 # fast, static, dependency-free, and runs inside verify-all without pnpm or a live stack.
