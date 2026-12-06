@@ -63,10 +63,12 @@ app:
   internal-audience: ${INTERNAL_REFRESH_AUDIENCE:commerce-auth-internal}
   session-refresh-window: 60s
   # Connect/read timeouts for the Nimbus HTTP calls to the IdP (token exchange,
-  # refresh, discovery). Tunable knobs — raise the read timeout for a slow/remote
-  # IdP, lower it to fail faster. Nimbus's default is infinite.
-  idp-connect-timeout: ${IDP_CONNECT_TIMEOUT:3s}
-  idp-read-timeout: ${IDP_READ_TIMEOUT:5s}
+  # refresh, discovery). Nimbus's default is infinite. /internal/resolve runs a refresh
+  # inline, so connect + read must stay below the gateway's resolve read timeout
+  # (bff-session.lua, 5s; SECURITY.md S-5, checked by verify-contract-drift.sh). Raise
+  # one only together with the other.
+  idp-connect-timeout: ${IDP_CONNECT_TIMEOUT:1s}
+  idp-read-timeout: ${IDP_READ_TIMEOUT:3s}
   # Integer seconds at the environment boundary so the Java Auth Service
   # and Lua APISIX plugin consume the same idle number. /auth/me does not
   # slide this value; authenticated /api traffic does.

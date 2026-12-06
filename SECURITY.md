@@ -30,9 +30,12 @@ forgetting production configuration must stop the process, not silently run loca
 
 ### S-5: bounded session resolution
 
-The gateway resolves sessions through Auth Service `/internal/resolve` using a short timeout and a
-service token. That timeout must stay comfortably below the gateway's own resolve timeout so a slow
-or failed Auth Service produces a bounded 401/5xx path instead of pinning gateway workers.
+The gateway resolves sessions through Auth Service `/internal/resolve` with a service token and a
+5 s read timeout. Resolve can run a Keycloak refresh inline, so Auth Service's IdP connect + read
+timeouts (1 s + 3 s by default) must sum below that 5 s. Then a slow IdP fails inside Auth Service
+first, and the gateway sees a clean error instead of timing out mid-refresh.
+`scripts/verify-contract-drift.sh` checks the budget. A second resolve that waits on the same
+session's refresh lock can still exceed it; that request fails closed at the gateway.
 
 ## The security model
 

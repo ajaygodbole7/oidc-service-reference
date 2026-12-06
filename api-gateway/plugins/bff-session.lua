@@ -600,7 +600,8 @@ end
 local function call_internal_resolve(conf, sid, cc_token)
   local url = conf.auth_service_base .. "/internal/resolve"
   local httpc = http.new()
-  -- Connect 1s + read 5s: resolve may include a Keycloak refresh round-trip.
+  -- Connect 1s + read 5s: resolve may include a Keycloak refresh round-trip. Auth Service's IdP
+  -- connect + read timeouts must sum below this read timeout (verify-contract-drift.sh).
   httpc:set_timeouts(1000, 5000, 5000)
 
   local res, err = httpc:request_uri(url, {

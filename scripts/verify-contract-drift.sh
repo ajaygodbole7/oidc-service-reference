@@ -85,8 +85,28 @@ else
   bad "roles-claim-path: services read '$rp' but the realm shape does not match"
 fi
 
+# 5. Resolve timeout budget (SECURITY.md S-5). /internal/resolve may run a Keycloak refresh inline,
+# so Auth Service's IdP connect + read timeouts must finish inside the gateway's resolve read
+# timeout. Otherwise the gateway gives up first and the refresh (and any sid rotation) completes
+# for a caller that is no longer listening.
+to_ms() { # 3s / 500ms -> milliseconds
+  case "$1" in *ms) echo "${1%ms}" ;; *s) echo $(( ${1%s} * 1000 )) ;; *) echo "" ;; esac
+}
+auth_yml="auth-service/src/main/resources/application.yml"
+idp_connect=$(to_ms "$(env_default "$auth_yml" "IDP_CONNECT_TIMEOUT")")
+idp_read=$(to_ms "$(env_default "$auth_yml" "IDP_READ_TIMEOUT")")
+gw_read=$(sed -n '/call_internal_resolve/,/request_uri/s/.*set_timeouts([^,]*, *[^,]*, *\([0-9]*\)).*/\1/p' \
+  "$ROOT/api-gateway/plugins/bff-session.lua" | head -1)
+if [ -z "$idp_connect" ] || [ -z "$idp_read" ] || [ -z "$gw_read" ]; then
+  bad "resolve-timeout-budget: could not read IDP_CONNECT_TIMEOUT/IDP_READ_TIMEOUT defaults or the gateway resolve read timeout"
+elif [ $(( idp_connect + idp_read )) -lt "$gw_read" ]; then
+  pass "resolve-timeout-budget: IdP connect+read ${idp_connect}+${idp_read}ms < gateway resolve read ${gw_read}ms"
+else
+  bad "resolve-timeout-budget: IdP connect+read ${idp_connect}+${idp_read}ms is not below the gateway resolve read ${gw_read}ms (SECURITY.md S-5)"
+fi
+
 if [ "$fail" -eq 0 ]; then
-  printf '\n[ok] contract-drift guard: audiences, S2S callers, and roles claim path agree across services and realm\n'
+  printf '\n[ok] contract-drift guard: audiences, S2S callers, roles claim path, and the resolve timeout budget agree\n'
   exit 0
 fi
 printf '\n[FAIL] contract-drift guard found a mismatch — a gate constant drifted between a service and the realm\n'
