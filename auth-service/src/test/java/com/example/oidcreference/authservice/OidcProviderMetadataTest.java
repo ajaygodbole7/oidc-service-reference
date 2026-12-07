@@ -22,7 +22,6 @@ class OidcProviderMetadataTest {
     // hung socket completes the TCP handshake but never responds.
     try (java.net.ServerSocket hung = new java.net.ServerSocket(0, 1)) {
       var props = new AuthProperties(
-          "idp",
           "",
           java.time.Duration.ofSeconds(60),
           java.time.Duration.ofSeconds(1800),

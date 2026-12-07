@@ -55,7 +55,6 @@ class AuthorizationCodeTokenRefreshClientTest {
 
   private static AuthProperties props(boolean requireRotation) {
     return new AuthProperties(
-        "idp",
         "",
         java.time.Duration.ofSeconds(60),
         java.time.Duration.ofSeconds(1800),

@@ -20,7 +20,6 @@ header stripping, CSRF) — it does not make business authorization decisions.
   pipeline in the `access` phase; `Cache-Control: no-store` is enforced
   in `header_filter`.
 - `tests/` — Lua unit and parity tests for the plugin (see `tests/README.md`).
-- `config.yaml.example` — a template of the node config.
 
 ## Run locally
 

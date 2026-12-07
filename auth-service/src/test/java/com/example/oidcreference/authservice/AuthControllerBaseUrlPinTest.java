@@ -35,7 +35,6 @@ import org.springframework.test.web.servlet.MvcResult;
 @SpringBootTest(properties = {
     "spring.main.allow-bean-definition-overriding=true",
     "app.base-url=https://app.example.com",
-    "app.oauth-registration-id=idp",
     "app.issuer-uri=http://idp.example",
     "app.client-id=commerce-auth",
     "app.client-secret=test-secret",

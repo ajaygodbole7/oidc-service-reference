@@ -15,7 +15,6 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "app")
 public record AuthProperties(
-    @NotBlank @DefaultValue("idp") String oauthRegistrationId,
     /**
      * Public-facing base URL of this Auth Service ({@code https://app.example.com}
      * or {@code http://127.0.0.1:5173} in dev). When set, the callback / login

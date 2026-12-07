@@ -29,7 +29,6 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest(properties = {
     "spring.main.allow-bean-definition-overriding=true",
-    "app.oauth-registration-id=idp",
     "app.issuer-uri=http://idp.example",
     "app.client-id=commerce-auth",
     "app.client-secret=test-secret",

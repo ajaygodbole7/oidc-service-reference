@@ -232,7 +232,6 @@ class SecretSentinelValidatorTest {
   private static AuthProperties properties(
       String clientSecret, String cookieKey, String baseUrl, String issuerUri) {
     return new AuthProperties(
-        "idp",
         baseUrl,                                  // base-url
         Duration.ofSeconds(60),
         Duration.ofSeconds(1800),
