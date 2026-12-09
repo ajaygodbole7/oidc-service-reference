@@ -4,6 +4,11 @@ target/
 test-results/
 playwright-report/
 .idea/
+# Eclipse / VS Code Java (jdtls) project files
+.project
+.classpath
+.factorypath
+.settings/
 .env
 .env.local
 .env.*.local
