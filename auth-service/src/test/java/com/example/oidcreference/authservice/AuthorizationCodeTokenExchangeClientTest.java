@@ -206,6 +206,65 @@ class AuthorizationCodeTokenExchangeClientTest {
     }
   }
 
+  // ----- redirects -----
+
+  @Test
+  void exchangeDoesNotFollowATokenEndpointRedirect() throws Exception {
+    // The token POST carries Authorization: Basic <client_id:client_secret>.
+    // Nimbus HTTPRequest follows redirects by default, so a 302 from the token
+    // endpoint (hijacked route, open redirect, misconfigured proxy) would make
+    // auth-service send a request to whatever host the Location names. The
+    // exchange must fail closed and never contact the redirect target.
+    var attackerHits = new java.util.concurrent.atomic.AtomicInteger();
+    var attackerSawAuthorization = new java.util.concurrent.atomic.AtomicReference<String>();
+    var attacker = com.sun.net.httpserver.HttpServer.create(
+        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    attacker.createContext("/", exchange -> {
+      attackerHits.incrementAndGet();
+      attackerSawAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+      byte[] body = "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().add("Content-Type", "application/json");
+      exchange.sendResponseHeaders(200, body.length);
+      exchange.getResponseBody().write(body);
+      exchange.close();
+    });
+    var tokenEndpoint = com.sun.net.httpserver.HttpServer.create(
+        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    tokenEndpoint.createContext("/token", exchange -> {
+      exchange.getResponseHeaders().add("Location",
+          "http://127.0.0.1:" + attacker.getAddress().getPort() + "/steal");
+      exchange.sendResponseHeaders(302, -1);
+      exchange.close();
+    });
+    attacker.start();
+    tokenEndpoint.start();
+    try {
+      var md = new OidcProviderMetadata(
+          "commerce-auth",
+          "test-secret",
+          URI.create("http://idp.example/authorize"),
+          URI.create("http://127.0.0.1:" + tokenEndpoint.getAddress().getPort() + "/token"),
+          URI.create("http://idp.example/jwks"),
+          URI.create("http://idp.example/logout"),
+          "http://idp.example",
+          Set.of("openid"));
+      var client = new AuthorizationCodeTokenExchangeClient(md, rejectingValidator(), props());
+      var transaction = new OAuthTransaction(
+          "0123456789012345678901234567890123456789012345", "nonce", "/", Instant.now(), "tx-hash");
+
+      assertThatThrownBy(() -> client.exchange(
+              "code-1", "state-1", "http://127.0.0.1:5173/auth/callback/idp", transaction))
+          .isInstanceOf(IllegalStateException.class);
+      assertThat(attackerHits.get())
+          .as("redirect target was contacted (Authorization forwarded: %s)",
+              attackerSawAuthorization.get() != null)
+          .isZero();
+    } finally {
+      tokenEndpoint.stop(0);
+      attacker.stop(0);
+    }
+  }
+
   // ----- refresh_expires_in parsing (IdP portability) -----
   //
   // refresh_expires_in is a Keycloak-ism; most IdPs never emit it. The

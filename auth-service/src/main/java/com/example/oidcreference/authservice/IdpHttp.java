@@ -15,6 +15,13 @@ import java.time.Duration;
  * defaults.) The values are configuration knobs (see
  * {@link AuthProperties#idpConnectTimeout()} / {@link AuthProperties#idpReadTimeout()}),
  * not constants.
+ *
+ * <p>Redirects are never followed. Nimbus follows them by default, so a 302
+ * from the token endpoint would send auth-service to whatever host the
+ * Location names and parse that host's reply as the token response. The
+ * token and discovery endpoints come from pinned configuration; a redirect
+ * from them is a fault, not something to obey. Same policy as order-service's
+ * {@code OrderHttp}.
  */
 final class IdpHttp {
   private IdpHttp() {
@@ -23,6 +30,7 @@ final class IdpHttp {
   static HTTPRequest withTimeouts(HTTPRequest request, Duration connect, Duration read) {
     request.setConnectTimeout((int) connect.toMillis());
     request.setReadTimeout((int) read.toMillis());
+    request.setFollowRedirects(false);
     return request;
   }
 }
