@@ -339,6 +339,35 @@ class CommerceJwtValidatorTest {
 
   // --- helpers ---
 
+  // ----- JWKS fetched over HTTP (fromJwksUri) -----
+
+  @Test
+  void from_jwks_uri_accepts_token_signed_by_the_served_key() throws Exception {
+    // Positive control for the redirect test below: the same fetch path accepts a real token,
+    // so a rejection there is about the redirect, not a broken fetch.
+    try (var server = new JwksRedirectFixture(signingKey, attackerKey)) {
+      var remote = CommerceJwtValidator.fromJwksUri(
+          ISSUER, AUDIENCE, server.jwksUri(), null, Set.of("commerce-bff"));
+      String token = sign(signingKey, JOSEObjectType.JWT, base().claim("azp", "commerce-bff").build());
+
+      assertThat(remote.validate(token).subject()).isEqualTo("alice");
+    }
+  }
+
+  @Test
+  void from_jwks_uri_does_not_follow_a_jwks_redirect() throws Exception {
+    // A 302 at the JWKS URI must not hand key selection to another host: following it would let
+    // whoever serves the redirect target sign tokens every service accepts.
+    try (var server = new JwksRedirectFixture(signingKey, attackerKey)) {
+      var remote = CommerceJwtValidator.fromJwksUri(
+          ISSUER, AUDIENCE, server.redirectingJwksUri(), null, Set.of("commerce-bff"));
+      String forged = sign(attackerKey, JOSEObjectType.JWT, base().claim("azp", "commerce-bff").build());
+
+      assertThatThrownBy(() -> remote.validate(forged)).isInstanceOf(InvalidTokenException.class);
+      assertThat(server.attackerHits).as("redirect target was contacted").hasValue(0);
+    }
+  }
+
   private static JWTClaimsSet.Builder base() {
     return new JWTClaimsSet.Builder()
         .issuer(ISSUER)

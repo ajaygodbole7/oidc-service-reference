@@ -14,7 +14,6 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtDecoders;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -61,12 +60,12 @@ class SecurityConfig {
   @Bean
   @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
   JwtDecoder internalJwtDecoder(AuthProperties props) {
-    NimbusJwtDecoder decoder = props.jwksUri() == null
-        ? (NimbusJwtDecoder) JwtDecoders.fromIssuerLocation(props.issuerUri().toString())
-        : NimbusJwtDecoder
-            .withJwkSetUri(props.jwksUri().toString())
-            .jwsAlgorithm(SignatureAlgorithm.RS256)
-            .build();
+    NimbusJwtDecoder decoder = (props.jwksUri() == null
+            ? NimbusJwtDecoder.withIssuerLocation(props.issuerUri().toString())
+            : NimbusJwtDecoder.withJwkSetUri(props.jwksUri().toString()))
+        .jwsAlgorithm(SignatureAlgorithm.RS256)
+        .restOperations(IdpHttp.restOperations())
+        .build();
     // Spring Security 6.x ships the building blocks we used to hand-roll:
     //   - JwtValidators.createDefaultWithIssuer covers iss + exp + nbf.
     //   - JwtClaimValidator wraps a per-claim predicate.

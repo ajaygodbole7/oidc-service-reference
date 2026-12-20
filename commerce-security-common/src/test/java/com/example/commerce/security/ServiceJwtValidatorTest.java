@@ -146,6 +146,32 @@ class ServiceJwtValidatorTest {
     assertThatThrownBy(() -> validator.validate(token)).isInstanceOf(InvalidTokenException.class);
   }
 
+  // ----- JWKS fetched over HTTP (fromJwksUri) -----
+
+  @Test
+  void from_jwks_uri_accepts_token_signed_by_the_served_key() throws Exception {
+    // Positive control for the redirect test below.
+    try (var server = new JwksRedirectFixture(signingKey, attackerKey)) {
+      var remote = ServiceJwtValidator.fromJwksUri(
+          ISSUER, AUDIENCE, EXPECTED_CLIENT, REQUIRED_SCOPE, server.jwksUri());
+      String token = sign(signingKey, JOSEObjectType.JWT, base().claim("azp", EXPECTED_CLIENT).build());
+
+      assertThat(remote.validate(token).clientId()).isEqualTo(EXPECTED_CLIENT);
+    }
+  }
+
+  @Test
+  void from_jwks_uri_does_not_follow_a_jwks_redirect() throws Exception {
+    try (var server = new JwksRedirectFixture(signingKey, attackerKey)) {
+      var remote = ServiceJwtValidator.fromJwksUri(
+          ISSUER, AUDIENCE, EXPECTED_CLIENT, REQUIRED_SCOPE, server.redirectingJwksUri());
+      String forged = sign(attackerKey, JOSEObjectType.JWT, base().claim("azp", EXPECTED_CLIENT).build());
+
+      assertThatThrownBy(() -> remote.validate(forged)).isInstanceOf(InvalidTokenException.class);
+      assertThat(server.attackerHits).as("redirect target was contacted").hasValue(0);
+    }
+  }
+
   private static JWTClaimsSet.Builder base() {
     return new JWTClaimsSet.Builder()
         .issuer(ISSUER)

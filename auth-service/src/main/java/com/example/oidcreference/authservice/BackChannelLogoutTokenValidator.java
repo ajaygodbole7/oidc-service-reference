@@ -3,7 +3,6 @@ package com.example.oidcreference.authservice;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.source.JWKSource;
-import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
 import com.nimbusds.jose.proc.BadJOSEException;
 import com.nimbusds.jose.proc.JWSKeySelector;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
@@ -123,14 +122,7 @@ class BackChannelLogoutTokenValidator {
 
   private static DefaultJWTProcessor<SecurityContext> jwksProcessor(OidcProviderMetadata md) {
     try {
-      JWKSource<SecurityContext> jwks = JWKSourceBuilder
-          .create(md.jwksUri().toURL())
-          .retrying(true)
-          .rateLimited(60_000L)
-          .cache(600_000L, 15_000L)
-          .refreshAheadCache(300_000L, true)
-          .outageTolerant(900_000L)
-          .build();
+      JWKSource<SecurityContext> jwks = IdpHttp.jwksSource(md.jwksUri());
       JWSKeySelector<SecurityContext> keySelector =
           new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, jwks);
       DefaultJWTProcessor<SecurityContext> processor = new DefaultJWTProcessor<>();

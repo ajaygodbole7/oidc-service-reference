@@ -2,7 +2,6 @@ package com.example.oidcreference.authservice;
 
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.source.JWKSource;
-import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
 import com.nimbusds.jose.proc.JWSKeySelector;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
@@ -46,17 +45,7 @@ class JwtOidcIdTokenValidator implements IdTokenValidator {
   @Autowired
   JwtOidcIdTokenValidator(OidcProviderMetadata md, AuthProperties props) {
     try {
-      // cache TTL (10 min) > refresh-ahead trigger (5 min) + cache refresh
-      // timeout (15 s default). Nimbus enforces this invariant so the
-      // refresh-ahead thread always has time to refresh before expiry.
-      JWKSource<SecurityContext> jwks = JWKSourceBuilder
-          .create(md.jwksUri().toURL())
-          .retrying(true)
-          .rateLimited(60_000L)
-          .cache(600_000L, 15_000L)
-          .refreshAheadCache(300_000L, true)
-          .outageTolerant(900_000L)
-          .build();
+      JWKSource<SecurityContext> jwks = IdpHttp.jwksSource(md.jwksUri());
       JWSKeySelector<SecurityContext> keySelector =
           new JWSVerificationKeySelector<>(ID_TOKEN_SIGNING_ALGORITHM, jwks);
       this.validator = new IDTokenValidator(

@@ -3,7 +3,6 @@ package com.example.commerce.security;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.source.JWKSource;
-import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
@@ -72,14 +71,8 @@ public final class ServiceJwtValidator {
       String requiredScope,
       URI jwksUri) {
     try {
-      JWKSource<SecurityContext> jwks = JWKSourceBuilder.create(jwksUri.toURL())
-          .retrying(true)
-          .rateLimited(60_000L)
-          .cache(600_000L, 15_000L)
-          .refreshAheadCache(300_000L, true)
-          .outageTolerant(900_000L)
-          .build();
-      return new ServiceJwtValidator(issuer, audience, expectedClientId, requiredScope, jwks);
+      return new ServiceJwtValidator(
+          issuer, audience, expectedClientId, requiredScope, RemoteJwks.source(jwksUri));
     } catch (Exception e) {
       throw new IllegalStateException("Failed to initialize service JWT validator from JWKS URI", e);
     }
